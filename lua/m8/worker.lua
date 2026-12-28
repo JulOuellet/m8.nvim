@@ -160,7 +160,7 @@ local function connect(adapter, opts, cwd)
 	-- Resolve the live request but keep the process.
 	function w.finish(result, err, kind)
 		local turn = w.turn
-		if current ~= w or not turn then
+		if current ~= w or not turn or turn.input then
 			return
 		end
 		w.turn = nil

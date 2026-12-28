@@ -136,9 +136,11 @@ print mode with built-in tools disabled.
 
 With persistent = true, Codex uses app-server and a new ephemeral thread
 per completion. The server may load local Codex configuration. Claude
-keeps a running conversation for the current buffer. Claude stops on buffer leave.
-Cancelling stops Claude or interrupts the active Codex turn. A Codex rate
-limit holds automatic requests for 30 seconds in persistent mode.
+allows slash commands for /clear and passes source as JSON. After each
+completed or interrupted turn, m8 waits for confirmation that Claude reset
+the conversation before sending more source. If that fails, m8 replaces
+the process. Claude stops on buffer leave. A worker that detects a rate
+limit holds automatic requests for 30 seconds.
 Both workers stop on buffer rename, provider switch, setup,
 exit or after five minutes of inactivity. After the first request or with
 automatic mode enabled, |InsertEnter| can start the CLI without sending
