@@ -26,7 +26,7 @@ function M.stop(id)
 end
 
 -- Resolve once at the deadline even if a child ignores TERM or holds a pipe open.
-function M.run(argv, cwd, input, timeout, done)
+function M.run(argv, cwd, input, timeout, done, env)
 	local finished, timer, id
 	local function finish(output, err, kind)
 		if finished then
@@ -42,6 +42,7 @@ function M.run(argv, cwd, input, timeout, done)
 	local ok
 	ok, id = pcall(vim.fn.jobstart, argv, {
 		cwd = cwd,
+		env = env,
 		stdout_buffered = true,
 		on_stdout = function(_, data)
 			out = table.concat(data, "\n")

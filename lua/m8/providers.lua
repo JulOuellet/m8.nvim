@@ -42,11 +42,14 @@ local function decode_json(str)
 	end
 end
 
+local function unfence(str)
+	return decode_json(str:match("^%s*```json%s*(.-)%s*```%s*$") or str:match("^%s*```%s*(.-)%s*```%s*$") or str)
+end
+
 function M.decode(output)
 	local value = output
 	if type(output) == "string" then
-		local obj = output:match("^%s*```json%s*(.-)%s*```%s*$") or output:match("^%s*```%s*(.-)%s*```%s*$") or output
-		value = decode_json(obj)
+		value = unfence(output)
 	end
 	if type(value) == "table" and value.is_error then
 		return nil, "Provider request failed", "exit"
@@ -54,7 +57,7 @@ function M.decode(output)
 	if type(value) == "table" and type(value.structured_output) == "table" then
 		value = value.structured_output
 	elseif type(value) == "table" and type(value.result) == "string" then
-		value = decode_json(value.result)
+		value = unfence(value.result)
 	end
 	if type(value) ~= "table" or type(value.text) ~= "string" then
 		return nil, "Expected a JSON object with a text field", "invalid"
@@ -157,7 +160,10 @@ function M.request(provider, model, context, timeout, done, preview)
 	if require("m8.config").options.persistent then
 		return require("m8.worker").request(adapter, opts, cwd, input, timeout, finish, preview)
 	end
-	return process.run(adapter.command(opts), cwd, prompt .. input, timeout, finish)
+	if not adapter.system_prompt then
+		input = prompt .. input
+	end
+	return process.run(adapter.command(opts), cwd, input, timeout, finish, adapter.env and adapter.env(opts))
 end
 
 return M

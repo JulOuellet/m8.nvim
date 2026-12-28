@@ -74,7 +74,12 @@ Only request suggestions on material you can share with the selected provider. U
 
 One-shot requests run from a private temporary directory using ephemeral read-only Codex or restricted Claude with built-in tools disabled. The default models are `gpt-6-luna` and `haiku`, with low effort. Set individual entries in `models` and `effort` to `false` to use CLI defaults.
 
-The experimental `persistent = true` option reuses a local worker and previews streamed text. Codex prepares a separate ephemeral thread without tools for each suggestion. Cancelling interrupts just that turn. Codex rate limits hold automatic requests for 30 seconds. Its app server can read your Codex configuration. Claude keeps the conversation for that buffer until the worker closes. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text. Leaving the buffer stops Claude. Changing providers, cancelling a Claude request or idling for five minutes ends the worker. Only a complete, validated response can be accepted.
+The experimental `persistent = true` option reuses a local worker and previews streamed text. Only a complete, validated response can be accepted. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text.
+
+- Codex prepares a separate ephemeral thread without tools for each suggestion. Its app server can read your Codex configuration.
+- Claude runs in restricted mode with tools disabled. The worker enables slash commands to send `/clear` after each completed or interrupted request. Source text is wrapped in JSON. If Claude cannot confirm the reset, m8 replaces the process before sending more code. Leaving the buffer stops Claude.
+
+Changing providers or idling for five minutes ends the worker. When a worker detects a rate limit, automatic requests pause for 30 seconds.
 
 ## Development
 
