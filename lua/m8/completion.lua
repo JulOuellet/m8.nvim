@@ -39,6 +39,23 @@ function M.reset()
 	state.cache = {}
 end
 
+-- Leaving a buffer drops anything derived from its text.
+local function leave()
+	M.dismiss()
+	providers.leave()
+	state.cache = {}
+end
+
+-- Have the CLI running before the first request, once m8 is clearly in use.
+local function warm()
+	if not cfg.options.persistent or not (state.auto or state.used) then
+		return
+	end
+	if not context.blocker(api.nvim_get_current_buf(), not state.auto) then
+		providers.warm(state.provider, cfg.options.models[state.provider])
+	end
+end
+
 local function show(pos, text, why)
 	active = { pos = pos, text = text, why = why or "", line = api.nvim_get_current_line() }
 	ui.render(pos, text)
@@ -94,6 +111,7 @@ local function request(manual)
 	active = pending
 	local started = now()
 	state.last_request = started
+	state.used = true
 	ui.waiting(pos, name)
 	local function finish(result, failure, kind)
 		if active ~= pending then
@@ -267,7 +285,9 @@ function M.attach()
 		end
 	end, "i*:*")
 	on({ "InsertLeave", "WinLeave" }, M.dismiss)
-	on({ "BufLeave", "BufFilePost", "VimLeavePre" }, M.reset)
+	on("InsertEnter", warm)
+	on("BufLeave", leave)
+	on({ "BufFilePost", "VimLeavePre" }, M.reset)
 end
 
 return M

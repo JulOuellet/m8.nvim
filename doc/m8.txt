@@ -136,8 +136,10 @@ print mode with built-in tools disabled.
 
 With persistent = true, Codex uses app-server and a new ephemeral thread
 per completion. The server may load local Codex configuration. Claude
-keeps a running conversation for the current buffer. Workers stop on
-buffer leave or rename, provider switch, active request cancellation,
-setup, exit or after 60 seconds of inactivity.
+keeps a running conversation for the current buffer. Claude stops on buffer leave.
+Both workers stop on buffer rename, provider switch, cancellation, setup,
+exit or after five minutes of inactivity. After the first request or with
+automatic mode enabled, |InsertEnter| can start the CLI without sending
+source text.
 
 vim:tw=78:ts=8:noet:ft=help:norl:

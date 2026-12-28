@@ -40,9 +40,9 @@ function M.command(opts)
 	return argv
 end
 
-function M.worker()
+function M.worker(opts)
 	local w = { argv = { "codex", "app-server", "--stdio", "-c", 'web_search="disabled"', "-c", "mcp_servers={}" } }
-	local initialized, serial, thread, answer
+	local initialized, serial, thread, answer, input
 	local function call(method, params)
 		serial = (serial or 0) + 1
 		w.send({ id = serial, method = method, params = params })
@@ -52,11 +52,12 @@ function M.worker()
 			ephemeral = true,
 			approvalPolicy = "never",
 			sandbox = "read-only",
-			model = w.opts.model or nil,
-			config = { web_search = "disabled", model_reasoning_effort = w.opts.effort or nil },
+			model = opts.model or nil,
+			config = { web_search = "disabled", model_reasoning_effort = opts.effort or nil },
 		})
 	end
-	function w.ask()
+	function w.ask(source)
+		input = source
 		thread, answer = nil, nil
 		if initialized then
 			start()
@@ -81,9 +82,9 @@ function M.worker()
 				thread = msg.result.thread.id
 				call("turn/start", {
 					threadId = thread,
-					input = { { type = "text", text = w.input } },
-					effort = w.opts.effort or nil,
-					outputSchema = vim.json.decode(w.opts.schema),
+					input = { { type = "text", text = input } },
+					effort = opts.effort or nil,
+					outputSchema = vim.json.decode(opts.schema),
 				})
 			end
 		elseif thread and msg.params and msg.params.threadId == thread then
@@ -98,8 +99,9 @@ function M.worker()
 					return
 				end
 				call("thread/unsubscribe", { threadId = thread })
-				thread = nil
-				w.finish(answer or "")
+				local result = answer
+				thread, answer, input = nil, nil, nil
+				w.finish(result or "")
 			end
 		end
 	end
