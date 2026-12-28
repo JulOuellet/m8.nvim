@@ -1,6 +1,10 @@
 # m8.nvim
 
+[![CI](https://github.com/JulOuellet/m8.nvim/actions/workflows/ci.yml/badge.svg)](https://github.com/JulOuellet/m8.nvim/actions/workflows/ci.yml)
+
 An inline pair programmer for Neovim. Preview a change, read why it was suggested, then take a word, accept the rest or keep typing. Suggestions stay out of the buffer until you accept them.
+
+**Experimental.** Suggestions can take several seconds. The Lua API and defaults may change as the plugin evolves.
 
 m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests and persistent sessions are opt-in.
 
@@ -8,9 +12,11 @@ m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authenti
 
 Use Neovim 0.11 or newer. Install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup) and make sure the executable is on Neovim's PATH. The command flags target Codex CLI 0.180.0 and Claude Code 2.1.358.
 
-From this checkout, run
+Try the demo without changing your Neovim configuration.
 
 ```sh
+git clone https://github.com/JulOuellet/m8.nvim.git
+cd m8.nvim
 nvim --clean -c 'luafile examples/try.lua'
 ```
 
@@ -32,7 +38,7 @@ Typing a matching prefix shortens the preview. Moving away or typing something e
 
 ```lua
 return {
-    dir = vim.fn.expand("~/projects/m8.nvim"),
+    "JulOuellet/m8.nvim",
     main = "m8",
     opts = {
         provider = "auto",
@@ -40,6 +46,8 @@ return {
     },
 }
 ```
+
+Run `:M8 setup` to pick a provider and check your login. In Insert mode, press **Alt-s** to request a suggestion and **Alt-l** to accept it. Set `auto = true` to request suggestions after you pause typing in a named file.
 
 If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work without calling `setup()`. To customize a manual installation, call `require("m8").setup(opts)`. See [the help file](doc/m8.txt) for every option and the Lua API.
 
