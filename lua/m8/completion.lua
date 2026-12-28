@@ -6,6 +6,7 @@ local state = require("m8.state")
 local ui = require("m8.ui")
 local M = {}
 local active, timer, scheduled
+local LIMITED_MS = 30000
 local function now()
 	return vim.uv.hrtime() / 1e6
 end
@@ -63,8 +64,14 @@ end
 
 local function failed(message, kind, manual)
 	state.last = message
+	if kind == "limited" then
+		state.resume_at = now() + LIMITED_MS
+	end
 	if manual then
 		ui.notice(message, true)
+		return
+	end
+	if kind == "limited" then
 		return
 	end
 	state.failures = state.failures + 1
@@ -246,8 +253,11 @@ local function changed()
 	if not state.auto or pos.path == "" then
 		return
 	end
-	local delay =
-		math.max(cfg.options.debounce_ms, math.ceil((state.last_request or 0) + cfg.options.min_interval_ms - now()))
+	local delay = math.max(
+		cfg.options.debounce_ms,
+		math.ceil((state.last_request or 0) + cfg.options.min_interval_ms - now()),
+		math.ceil((state.resume_at or 0) - now())
+	)
 	scheduled = pos
 	timer = timer or assert(vim.uv.new_timer())
 	timer:start(

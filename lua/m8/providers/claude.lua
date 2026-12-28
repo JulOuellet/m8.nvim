@@ -43,7 +43,7 @@ end
 function M.worker(opts)
 	local w = { argv = M.command(opts, true), stateful = true }
 	function w.ask(input)
-		w.send({ type = "user", message = { role = "user", content = input } })
+		w.send({ type = "user", message = { role = "user", content = opts.prompt .. input } })
 	end
 	function w.receive(msg)
 		if msg.type == "stream_event" and msg.event and msg.event.delta then
