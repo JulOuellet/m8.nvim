@@ -18,7 +18,8 @@ end
 function M.status()
 	local name = state.provider
 	local ready = require("m8.providers").available(name) and "Installed" or "Missing CLI. Run :M8 setup"
-	local status = completion.waiting() and "Waiting" or state.last or ready
+	local blocked = state.auto and require("m8.context").blocker(vim.api.nvim_get_current_buf(), false)
+	local status = completion.waiting() and "Waiting" or blocked or state.last or ready
 	return ("%s · auto %s · %s"):format(name, state.auto and "on" or "off", status)
 end
 

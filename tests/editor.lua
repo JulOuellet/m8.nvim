@@ -155,3 +155,34 @@ case("repeated malformed automatic replies eventually pause", function()
 		eq(lua("return require('m8.state').auto"), i < 3)
 	end
 end)
+
+case("demo accepts an automatic suggestion after :M8 auto on", function()
+	lua([[
+		fake("codex", [=[
+			while IFS= read -r line; do last=$line; done
+			printf '%s\n' "$last" > "$M8_TESTDIR/prompt"
+			echo '{"text":"min(upper, math.max(lower, value))","why":"Clamp"}'
+		]=])
+		vim.cmd("luafile examples/try.lua")
+	]])
+	wait_for("C.insert()")
+	eq(lua("return require('m8.state').auto"), false)
+	keys("<Esc>:M8 auto on<CR>Amath.")
+	wait_for("mark()=='min(upper, math.max(lower, value))'")
+	eq(lua([[return vim.endswith(vim.json.decode(vim.fn.readfile(D.."/prompt")[1]).prefix, "return math.")]]), true)
+	keys("<M-l>")
+	wait_for("line()=='    return math.min(upper, math.max(lower, value))'")
+end)
+
+case("auto status explains skipped buffers and interrupted requests", function()
+	lua([[vim.cmd("M8 auto on")]])
+	eq(lua([[return M.status():find("Name this buffer",1,true)~=nil]]), true)
+	lua([[stub({auto=true,debounce_ms=10});vim.b.m8_disable=true]])
+	eq(lua([[return M.status():find("excluded",1,true)~=nil]]), true)
+	lua("vim.b.m8_disable=nil")
+	keys("ia")
+	wait_for("#R==1")
+	keys("<Esc>")
+	wait_for("R[1].cancelled")
+	eq(lua([[return M.status():find("cancelled",1,true)~=nil]]), true)
+end)

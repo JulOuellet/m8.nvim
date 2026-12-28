@@ -52,6 +52,15 @@ function M.allowed(buf)
 	return ok and not excluded
 end
 
+function M.blocker(buf, manual)
+	if not M.allowed(buf) then
+		return "Buffer excluded or not editable"
+	end
+	if not manual and api.nvim_buf_get_name(buf) == "" then
+		return "Name this buffer or use :M8 suggest"
+	end
+end
+
 function M.position()
 	local buf = api.nvim_get_current_buf()
 	local cursor = api.nvim_win_get_cursor(0)

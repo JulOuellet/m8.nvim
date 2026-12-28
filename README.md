@@ -16,6 +16,8 @@ nvim --clean -c 'luafile examples/try.lua'
 
 The example opens a Lua function in Insert mode. Press **Alt-s** to request your first suggestion. Opening the example alone sends no code. If you need to sign in, press Escape and run `:M8 setup`.
 
+To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After 750 ms the provider name appears at the end of the line. The reply may take several seconds. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
+
 | Insert mode | Action | Mapping target |
 |---|---|---|
 | Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |

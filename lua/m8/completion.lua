@@ -11,6 +11,9 @@ local function now()
 end
 
 function M.dismiss()
+	if scheduled then
+		state.last = "Cancelled before sending"
+	end
 	scheduled = nil
 	if timer and not timer:is_closing() then
 		timer:stop()
@@ -19,6 +22,7 @@ function M.dismiss()
 	active = nil
 	if old then
 		if old.cancel then
+			state.last = "Request cancelled before reply"
 			old.cancel()
 		end
 		ui.clear(old.pos.buf)
@@ -59,14 +63,16 @@ end
 local function request(manual)
 	M.dismiss()
 	local pos = context.position()
-	if not context.insert() or not context.allowed(pos.buf) then
+	local blocked = context.blocker(pos.buf, manual)
+	if not context.insert() or blocked then
 		if manual then
-			ui.notice("Buffer excluded or not editable", true)
+			ui.notice(blocked or "Enter Insert mode first", true)
 		end
 		return
 	end
 	local input, err = context.capture(pos)
 	if not input then
+		state.last = err
 		if manual then
 			ui.notice(err, true)
 		end
@@ -133,6 +139,7 @@ end
 function M.waiting()
 	return active and not active.text
 end
+
 local function visible()
 	return active and active.text and context.current(active.pos) and context.allowed(active.pos.buf)
 end

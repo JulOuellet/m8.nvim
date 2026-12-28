@@ -32,6 +32,9 @@ COMMANDS                                                     *m8-commands*
 
 :M8 auto {on|off}                                              *:M8-auto*
         Toggle requests after typing pauses in named, editable buffers.
+        Type something after enabling auto and remain in Insert mode.
+        The provider name appears while a request is in flight. Leaving
+        Insert mode cancels it. Use :M8 status to diagnose skipped buffers.
         A missing CLI, failed spawn or CLI error pauses automatic requests.
         Three consecutive invalid responses, timeouts or signal failures
         also pause automatic mode. Fix the issue and run :M8 auto on.
