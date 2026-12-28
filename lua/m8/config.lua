@@ -1,0 +1,73 @@
+---@class m8.Config
+---@field provider? string "auto" picks the first available CLI, preferring Codex.
+---@field models? table<string,string|false> Set false to use a CLI default.
+---@field effort? table<string,string|false>
+---@field auto? boolean
+---@field debounce_ms? integer
+---@field min_interval_ms? integer
+---@field timeout_ms? integer
+---@field cache_size? integer
+---@field persistent? boolean Reuse CLI processes for one buffer at a time.
+---@field exclude? fun(buf:integer, path:string):boolean Additional exclusions.
+---@field keymaps? table<string,string|false>|false
+local M = {}
+M.keys = { suggest = "<M-s>", accept = "<M-l>", accept_word = "<M-w>", why = "<M-?>", dismiss = "<M-]>" }
+
+local defaults = {
+	provider = "auto",
+	models = {},
+	effort = {},
+	auto = false,
+	debounce_ms = 750,
+	min_interval_ms = 1500,
+	timeout_ms = 30000,
+	cache_size = 8,
+	persistent = false,
+	keymaps = M.keys,
+	exclude = function()
+		return false
+	end,
+}
+
+local function known(t, name, where)
+	if t[name] == nil then
+		error("m8: unknown " .. where .. " " .. tostring(name), 3)
+	end
+end
+
+---@param opts? m8.Config
+function M.parse(opts)
+	if opts == nil then
+		opts = {}
+	end
+	vim.validate("m8 options", opts, "table")
+	local providers = require("m8.providers")
+	for k, v in pairs(opts) do
+		known(defaults, k, "option")
+		if k == "keymaps" and v == false then
+			-- All default shortcuts are disabled. <Plug> targets remain available.
+		elseif type(defaults[k]) == "number" then
+			local min = k == "timeout_ms" and 1 or 0
+			vim.validate(k, v, function(n)
+				return type(n) == "number" and n % 1 == 0 and n >= min and n <= 2147483647
+			end, "an integer >= " .. min)
+		else
+			vim.validate(k, v, type(defaults[k]))
+		end
+	end
+	local config = vim.tbl_deep_extend("force", vim.deepcopy(defaults), opts)
+	if config.provider ~= "auto" then
+		known(providers.registry, config.provider, "provider")
+	end
+	for _, field in ipairs({ "keymaps", "effort", "models" }) do
+		for key, value in pairs(config[field] or {}) do
+			known(field == "keymaps" and M.keys or providers.registry, key, field .. " entry")
+			vim.validate(field .. "." .. key, value, function(x)
+				return x == false or (type(x) == "string" and x:find("%S") ~= nil)
+			end, "a non-empty string or false")
+		end
+	end
+	return config
+end
+M.options = vim.deepcopy(defaults)
+return M

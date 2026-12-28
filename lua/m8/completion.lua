@@ -1,0 +1,266 @@
+local api = vim.api
+local cfg = require("m8.config")
+local context = require("m8.context")
+local providers = require("m8.providers")
+local state = require("m8.state")
+local ui = require("m8.ui")
+local M = {}
+local active, timer, scheduled
+local function now()
+	return vim.uv.hrtime() / 1e6
+end
+
+function M.dismiss()
+	scheduled = nil
+	if timer and not timer:is_closing() then
+		timer:stop()
+	end
+	local old = active
+	active = nil
+	if old then
+		if old.cancel then
+			old.cancel()
+		end
+		ui.clear(old.pos.buf)
+	end
+end
+
+function M.reset()
+	M.dismiss()
+	if timer and not timer:is_closing() then
+		timer:close()
+	end
+	timer = nil
+	providers.close()
+	state.cache = {}
+end
+
+local function show(pos, text, why)
+	active = { pos = pos, text = text, why = why or "", line = api.nvim_get_current_line() }
+	ui.render(pos, text)
+end
+
+local function failed(message, kind, manual)
+	state.last = message
+	if manual then
+		ui.notice(message, true)
+		return
+	end
+	state.failures = state.failures + 1
+	if kind == "timeout" or kind == "invalid" or kind == "signal" then
+		if state.failures < 3 then
+			return
+		end
+	end
+	state.auto = false
+	ui.notice("Auto paused. See :M8 status", true)
+end
+
+local function request(manual)
+	M.dismiss()
+	local pos = context.position()
+	if not context.insert() or not context.allowed(pos.buf) then
+		if manual then
+			ui.notice("Buffer excluded or not editable", true)
+		end
+		return
+	end
+	local input, err = context.capture(pos)
+	if not input then
+		if manual then
+			ui.notice(err, true)
+		end
+		return
+	end
+	local name = state.provider
+	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
+	-- Manual requests are explicit retries. Cache only automatic lookups.
+	if not manual then
+		for _, entry in ipairs(state.cache) do
+			if vim.deep_equal(entry.key, key) then
+				state.last = "Cached suggestion"
+				show(pos, entry.value.text, entry.value.why)
+				return
+			end
+		end
+	end
+	local pending = { pos = pos }
+	active = pending
+	local started = now()
+	state.last_request = started
+	ui.waiting(pos, name)
+	local function finish(result, failure, kind)
+		if active ~= pending then
+			return
+		end
+		pending.cancel = nil
+		M.dismiss()
+		if not context.current(pos) or not context.allowed(pos.buf) then
+			return
+		end
+		if failure then
+			failed(failure, kind, manual)
+			return
+		end
+		state.failures = 0
+		if not result.text:find("%S") then
+			state.last = "No suggestion"
+			if manual then
+				ui.notice(state.last)
+			end
+			return
+		end
+		state.last = ("Last suggestion in %.0f ms"):format(now() - started)
+		if cfg.options.cache_size > 0 then
+			table.insert(state.cache, 1, { key = key, value = result })
+			if #state.cache > cfg.options.cache_size then
+				table.remove(state.cache)
+			end
+		end
+		show(pos, result.text, result.why)
+	end
+	local function preview(line)
+		if active == pending and context.current(pos) then
+			ui.render(pos, line)
+		end
+	end
+	pending.cancel = providers.request(name, cfg.options.models[name], input, cfg.options.timeout_ms, finish, preview)
+end
+
+function M.suggest()
+	request(true)
+end
+function M.waiting()
+	return active and not active.text
+end
+local function visible()
+	return active and active.text and context.current(active.pos) and context.allowed(active.pos.buf)
+end
+
+function M.why()
+	if visible() then
+		ui.explain(active.why ~= "" and active.why or "No explanation supplied")
+	end
+end
+
+local function apply(partial)
+	if not visible() then
+		return false
+	end
+	local pos, text, why = active.pos, active.text, active.why
+	local insert = partial and vim.fn.matchstr(text, [[^\_s*\(\k\+\|.\)]]) or text
+	if insert == "" then
+		return false
+	end
+	M.dismiss()
+	local lines = vim.split(insert, "\n", { plain = true })
+	-- :help undo-close-block. Preserve any buffer-local undolevels override.
+	vim.go.undolevels = vim.go.undolevels
+	api.nvim_buf_set_text(pos.buf, pos.row, pos.col, pos.row, pos.col, lines)
+	local col = #lines == 1 and pos.col + #insert or #lines[#lines]
+	api.nvim_win_set_cursor(pos.win, { pos.row + #lines, col })
+	local rest = text:sub(#insert + 1)
+	if rest:find("%S") then
+		show(context.position(), rest, why)
+	end
+	return true
+end
+
+function M.accept()
+	return apply(false)
+end
+function M.accept_word()
+	return apply(true)
+end
+
+-- Reuse a visible completion only for an exact insertion at its old cursor.
+-- A changed suffix, deletion, or unrelated line edit invalidates the preview.
+local function typed_through(pos)
+	if not active or not active.text then
+		return false
+	end
+	local prev = active.pos
+	if
+		pos.buf ~= prev.buf
+		or pos.win ~= prev.win
+		or pos.row ~= prev.row
+		or pos.path ~= prev.path
+		or pos.tick == prev.tick
+		or pos.col <= prev.col
+	then
+		return false
+	end
+	local line = api.nvim_get_current_line()
+	local typed = line:sub(prev.col + 1, pos.col)
+	if line:sub(1, prev.col) .. line:sub(pos.col + 1) ~= active.line or not vim.startswith(active.text, typed) then
+		return false
+	end
+	local rest, why = active.text:sub(#typed + 1), active.why
+	M.dismiss()
+	if rest:find("%S") then
+		show(pos, rest, why)
+	end
+	return true
+end
+
+local function changed()
+	if not context.insert() then
+		return
+	end
+	if active and context.current(active.pos) then
+		return
+	end
+	if not active and not state.auto then
+		return
+	end
+	local pos = context.position()
+	if typed_through(pos) then
+		return
+	end
+	M.dismiss()
+	if not state.auto or pos.path == "" then
+		return
+	end
+	local delay =
+		math.max(cfg.options.debounce_ms, math.ceil((state.last_request or 0) + cfg.options.min_interval_ms - now()))
+	scheduled = pos
+	timer = timer or assert(vim.uv.new_timer())
+	timer:start(
+		delay,
+		0,
+		vim.schedule_wrap(function()
+			if scheduled ~= pos then
+				return
+			end
+			scheduled = nil
+			if state.auto and context.current(pos) then
+				request(false)
+			end
+		end)
+	)
+end
+
+function M.attach()
+	local group = api.nvim_create_augroup("m8", { clear = true })
+	local function on(events, callback, pattern)
+		api.nvim_create_autocmd(events, { group = group, callback = callback, pattern = pattern })
+	end
+	on({ "TextChangedI", "TextChangedP" }, changed)
+	on("CursorMovedI", function()
+		if active and not context.current(active.pos) then
+			-- CursorMovedI can precede TextChangedI for the same edit.
+			if api.nvim_buf_get_changedtick(0) == active.pos.tick then
+				M.dismiss()
+			end
+		end
+	end)
+	on("ModeChanged", function()
+		if not context.insert() then
+			M.dismiss()
+		end
+	end, "i*:*")
+	on({ "InsertLeave", "WinLeave" }, M.dismiss)
+	on({ "BufLeave", "BufFilePost", "VimLeavePre" }, M.reset)
+end
+
+return M

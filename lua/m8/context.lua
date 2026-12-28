@@ -1,15 +1,12 @@
 local api = vim.api
 local M = {}
 
-function M.allowed(buf)
-	local opts = vim.bo[buf]
-	if opts.buftype ~= "" or not opts.modifiable or opts.readonly or opts.binary then
-		return false
-	end
-	local path = api.nvim_buf_get_name(buf):lower()
+function M.sensitive(path)
+	path = vim.fs.normalize(path:gsub("\\", "/"), { expand_env = false }):lower()
 	local name = vim.fs.basename(path) or ""
-	return not (
-		name:match("^%.env")
+	return name:match("^%.env")
+		or name:match("%.env$")
+		or name:match("%.env%.")
 		or name:match("%.pem$")
 		or name:match("%.key$")
 		or name:match("^id_rsa")
@@ -18,7 +15,41 @@ function M.allowed(buf)
 		or name:find("secret", 1, true)
 		or path:find("/.ssh/", 1, true)
 		or path:find("/.aws/", 1, true)
-	)
+end
+
+function M.allowed(buf)
+	local opts = vim.bo[buf]
+	if opts.buftype ~= "" or not opts.modifiable or opts.readonly or opts.binary or vim.b[buf].m8_disable then
+		return false
+	end
+	local path = api.nvim_buf_get_name(buf)
+	if path ~= "" then
+		if M.sensitive(path) then
+			return false
+		end
+		-- A newly created buffer may not exist yet. Check its nearest existing
+		-- parent too, in case a directory component is a symlink.
+		local probe = path
+		while probe do
+			local real = vim.uv.fs_realpath(probe)
+			if real then
+				if M.sensitive(real) then
+					return false
+				end
+				break
+			end
+			if vim.uv.fs_lstat(probe) then
+				return false
+			end
+			local parent = vim.fs.dirname(probe)
+			if parent == probe then
+				break
+			end
+			probe = parent
+		end
+	end
+	local ok, excluded = pcall(require("m8.config").options.exclude, buf, path)
+	return ok and not excluded
 end
 
 function M.position()
@@ -30,11 +61,16 @@ function M.position()
 		tick = api.nvim_buf_get_changedtick(buf),
 		row = cursor[1] - 1,
 		col = cursor[2],
+		path = api.nvim_buf_get_name(buf),
 	}
 end
 
+function M.insert()
+	return api.nvim_get_mode().mode:sub(1, 1) == "i"
+end
+
 function M.current(pos)
-	return api.nvim_get_mode().mode == "i" and vim.deep_equal(pos, M.position()) and M.allowed(pos.buf)
+	return M.insert() and vim.deep_equal(pos, M.position())
 end
 
 function M.capture(pos)

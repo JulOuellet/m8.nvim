@@ -2,3 +2,4 @@
 result
 *.swp
 .nvim.log
+doc/tags

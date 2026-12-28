@@ -1,86 +1,78 @@
 # m8.nvim
 
-A pair programmer for Neovim. Ask for a small change at the cursor, see its purpose, then take as much of it as you want. The buffer stays untouched until you accept.
+An inline pair programmer for Neovim. Preview a change, read why it was suggested, then take a word, accept the rest or keep typing. Suggestions stay out of the buffer until you accept them.
 
-This first prototype supports inline completions through the local Codex and Claude Code CLIs. Each request starts a fresh process. The longer-term goal is a shared editing session where you can discuss a change in place and steer it as it develops.
+m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests and persistent sessions are opt-in.
 
-## Try it
+## Try it locally
 
-Use Neovim 0.11+ and a recent, signed-in `codex` or `claude` on your PATH. The CLI flags target Codex CLI 0.180.0 and Claude Code 2.1.358. Older releases may reject flags.
+Use Neovim 0.11 or newer. Install [Codex CLI](https://developers.openai.com/codex/cli/) or [Claude Code](https://code.claude.com/docs/en/setup) and make sure the executable is on Neovim's PATH. The command flags target Codex CLI 0.180.0 and Claude Code 2.1.358.
 
-From the repository root, run
+From this checkout, run
 
 ```sh
 nvim --clean -c 'luafile examples/try.lua'
 ```
 
-The example opens a Lua function in Insert mode. Startup makes no provider requests. Press **Alt-s** to ask Codex for a suggestion. To use Claude instead, press Escape, run `:M8 provider claude`, then run `:M8 suggest` to resume at the end of the line.
+The example opens a Lua function in Insert mode. Press **Alt-s** to request your first suggestion. Opening the example alone sends no code. If you need to sign in, press Escape and run `:M8 setup`.
 
-| Insert mode | Action |
-| --- | --- |
-| Alt-s | Request a suggestion |
-| Alt-? | Show the short explanation included with the suggestion |
-| Alt-w | Accept one word or punctuation mark |
-| Alt-l | Accept the remaining text |
-| Alt-] | Cancel the request or dismiss the suggestion |
+| Insert mode | Action | Mapping target |
+|---|---|---|
+| Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
+| Alt-? | Explain the suggestion in a floating window | `<Plug>(m8-why)` |
+| Alt-w | Accept one word or punctuation mark | `<Plug>(m8-accept-word)` |
+| Alt-l | Accept the remaining text | `<Plug>(m8-accept)` |
+| Alt-] | Cancel or dismiss | `<Plug>(m8-dismiss)` |
 
-Typing, moving the cursor, switching windows, or leaving Insert mode invalidates a preview. A late result cannot overwrite a newer suggestion.
+Typing a matching prefix shortens the preview. Moving away or typing something else dismisses it. Each accepted edit starts a new undo block.
 
-## Commands
-
-| Command | Effect |
-| --- | --- |
-| `:M8` or `:M8 status` | Show the provider, automatic mode and last result or latency |
-| `:M8 suggest` | In Normal mode, enter Insert mode after the cursor and request a suggestion |
-| `:M8 provider claude` | Switch to Claude Code for this session |
-| `:M8 provider codex` | Switch back to Codex |
-| `:M8 auto on` | Request a suggestion after a typing pause in named, eligible buffers |
-| `:M8 auto off` | Cancel any pending request and return to manual mode |
-
-## Local installation
-
-With lazy.nvim, add a local plugin spec. All options below are optional.
+## Install with lazy.nvim
 
 ```lua
 return {
     dir = vim.fn.expand("~/projects/m8.nvim"),
     main = "m8",
     opts = {
-        provider = "codex",
+        provider = "auto",
         auto = false,
-        debounce_ms = 750,
-        timeout_ms = 30000,
-        models = {}, -- e.g. { claude = "haiku" } to override a CLI default
-        keymaps = {
-            suggest = "<M-s>",
-            accept = "<M-l>",
-            accept_word = "<M-w>",
-            why = "<M-?>",
-            dismiss = "<M-]>",
-        },
     },
 }
 ```
 
-If the repository is already on your runtime path, call `require("m8").setup()`. Existing Insert mappings are skipped. Use `false` for an individual mapping or for the entire `keymaps` option. The five actions are also Lua functions, e.g. `require("m8").accept_word()`. Change the `M8Suggestion` highlight group to customize the preview.
+If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work without calling `setup()`. To customize a manual installation, call `require("m8").setup(opts)`. See [the help file](doc/m8.txt) for every option and the Lua API.
 
-## Context and usage
+## Commands
 
-- A prompt contains the filetype, the cursor line, up to 40 lines before it and up to 10 lines after it. Byte limits apply. This includes unsaved edits. m8 sends this context over stdin and starts the CLI in a temporary directory.
-- Check your CLI authentication and billing settings before use. m8 relies on the installed CLI for credentials and model access. Requests can consume plan usage or incur charges. Cancelling a request may still count toward usage.
-- Codex runs in ephemeral read-only mode with user config ignored and web search disabled. Claude runs in restricted print mode with built-in tools disabled and session persistence off. Each CLI's own policies and environment still apply.
-- m8 skips special, binary and read-only buffers and common sensitive paths such as `.env*`, `.ssh/`, `.aws/`, `*.pem` and `*.key`. These checks cannot detect arbitrary secrets in code. Only request suggestions for material you can share. Auto mode applies across buffers and pauses on provider errors.
-- Providers must return a small JSON object with a `text` field and optional `why`. Malformed output is discarded. Check `:M8 status` for failures.
+| Command | Effect |
+|---|---|
+| `:M8 setup` | Check available CLIs, select a provider and optionally sign in |
+| `:checkhealth m8` | Check versions, login status and skipped mappings |
+| `:M8 login [codex\|claude]` | Open the official CLI login in a terminal split |
+| `:M8 provider codex`, `:M8 provider claude`, `:M8 provider auto` | Select a provider for this session |
+| `:M8` or `:M8 status` | Show the active provider, automatic mode and last result |
+| `:M8 suggest` | Request after the cursor from Normal mode |
+| `:M8 auto on`, `:M8 auto off` | Enable or disable requests after typing pauses in named buffers |
+| `:help m8` | Read the manual |
+
+Auto selection prefers an installed Codex CLI, followed by Claude. It checks executables locally. Use `:checkhealth m8` to verify authentication. An explicit choice stays fixed, even if a request fails. With neither CLI available, Neovim starts normally and `:M8 setup` shows installation guidance.
+
+## What gets sent
+
+A request includes the filetype, the cursor line, up to 40 preceding lines and up to 10 following lines. Byte limits apply. This can include unsaved edits. m8 avoids common sensitive names, resolved symlinks, special buffers and read-only files. Filename checks cannot detect arbitrary secrets.
+
+Only request suggestions on material you can share with the selected provider. Use `:let b:m8_disable = v:true` or an `exclude` callback for additional exclusions. Requests may consume plan usage or incur charges, including when cancelled. Review your CLI login and billing settings.
+
+One-shot requests run from a private temporary directory using ephemeral read-only Codex or restricted Claude with built-in tools disabled. The default models are `gpt-5.6-luna` and `haiku`, with low effort. Set individual entries in `models` and `effort` to `false` to use CLI defaults.
+
+The experimental `persistent = true` option reuses a local worker and previews streamed text. Codex starts an ephemeral thread for each suggestion. Its app server can read your Codex configuration. Claude keeps the conversation for that buffer until the worker closes. Leaving the buffer, changing providers, cancelling an active request or idling for a minute ends the worker. Only a complete, validated response can be accepted.
 
 ## Development
 
-Run the offline suite with Neovim alone or use the Nix development shell for Make and StyLua.
-
 ```sh
 nvim --clean --headless -i NONE -n -c 'luafile tests/run.lua'
-nix develop "path:$PWD" -c make test fmt-check
+nix develop -c make test fmt-check
 ```
 
-Tests use temporary shell stand-ins for both CLIs and exercise real Neovim input, extmarks, buffer edits, cancellation and stale responses. They require a POSIX shell and no provider credentials.
+The offline suite uses isolated, embedded Neovim instances with 80×24 screens and temporary CLI stand-ins. The tests require a POSIX shell and exercise editor behavior, provider protocols and process cleanup without making model requests. Use `make fmt` for StyLua and `make help-tags` for a local help index.
 
-The editor interaction lives in `lua/m8/init.lua`, context selection in `lua/m8/context.lua`, and process handling in `lua/m8/providers.lua`. Before enabling automatic suggestions by default, measure startup and response latency and compare persistent workers. Keep future agent sessions separate from short completion requests so that reviewing a suggestion stays lightweight.
+MIT licensed. See [LICENSE](LICENSE).

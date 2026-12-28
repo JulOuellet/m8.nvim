@@ -1,0 +1,140 @@
+*m8.txt*       Inline pair programming with Codex or Claude Code
+
+                                                         *m8* *m8.nvim*
+Press <M-s> in Insert mode to preview an insertion. Press <M-?> to see
+its purpose, <M-w> to take a word, <M-l> to accept, or <M-]> to dismiss.
+Typing matching text consumes that part of the suggestion locally.
+
+Requires Neovim 0.11+ and a local codex or claude CLI for suggestions.
+Run |:checkhealth| m8 to check versions, login and mapping conflicts.
+The plugin loads without a CLI. Sign-in and installation are explicit.
+
+COMMANDS                                                     *m8-commands*
+
+:M8 [status]                                                        *:M8*
+        Print the current provider, automatic mode and latest outcome.
+
+:M8 setup                                                     *:M8-setup*
+        Choose a provider. Offers login if authentication is unconfirmed.
+        A missing CLI shows an installation link.
+
+:M8 login [codex|claude]                                      *:M8-login*
+        Start the provider's login command in an interactive terminal.
+        Omitting the provider selects the current one.
+
+:M8 provider {auto|codex|claude}                           *:M8-provider*
+        Cancel and switch for this session. Auto checks the PATH, preferring
+        codex over claude. A failed request never switches providers.
+
+:M8 suggest                                                 *:M8-suggest*
+        Append after the cursor and request a suggestion. Also works via
+        |i_CTRL-O|. Manual suggestions can be requested in unnamed buffers.
+
+:M8 auto {on|off}                                              *:M8-auto*
+        Toggle requests after typing pauses in named, editable buffers.
+        A missing CLI, failed spawn or CLI error pauses automatic requests.
+        Three consecutive invalid responses, timeouts or signal failures
+        also pause automatic mode. Fix the issue and run :M8 auto on.
+
+CONFIGURATION                                                  *m8-config*
+
+The runtime plugin registers commands, highlights and mappings. Call
+setup() to customize defaults or when loading the module directly. >
+    require("m8").setup({
+        provider = "auto",
+        auto = false,
+        debounce_ms = 750,
+        min_interval_ms = 1500,
+        timeout_ms = 30000,
+        cache_size = 8,
+        persistent = false,
+        models = { codex = "gpt-5.6-luna", claude = "haiku" },
+        effort = { codex = "low", claude = "low" },
+        exclude = function(buf, path)
+            return vim.bo[buf].filetype == "gitcommit"
+                or path:find("/private/", 1, true) ~= nil
+        end,
+        keymaps = {
+            suggest = "<M-s>",
+            accept = "<M-l>",
+            accept_word = "<M-w>",
+            why = "<M-?>",
+            dismiss = "<M-]>",
+        },
+    })
+<
+The exclude function above is an example. By default no user exclusions
+are applied. Return true to skip a buffer or set b:m8_disable to v:true.
+Errors in the callback block requests. Built-in exclusions always apply.
+
+Set an individual model or effort to false to omit the CLI flag. Choose
+models available to your account. CLI options target Codex CLI 0.180.0
+and Claude Code 2.1.358. The CLI controls authentication and billing.
+
+Automatic requests wait debounce_ms after the last edit and at least
+min_interval_ms after the previous request. The in-memory suggestion
+cache matches exact prefix, suffix, buffer, language and provider. Set
+cache_size to 0 to disable it. Manual requests always bypass the cache.
+
+Persistent workers are experimental. See |m8-privacy|. Streamed previews
+become acceptable only when the full response has passed validation.
+Use |hl-M8Suggestion| to change the appearance of a preview.
+
+MAPPINGS                                                     *m8-mappings*
+
+Set keymaps = false to disable the default shortcuts or set a single
+mapping to false. Existing global mappings take priority. Check
+:checkhealth m8 for skipped mappings. Custom shortcuts can use |<Plug>|. >
+    vim.keymap.set("i", "<C-l>", "<Plug>(m8-accept)")
+<
+<M-s>  *<Plug>(m8-suggest)*       Request a suggestion.
+<M-l>  *<Plug>(m8-accept)*        Insert the remaining suggestion.
+<M-w>  *<Plug>(m8-accept-word)*   Insert one word or punctuation mark.
+<M-?>  *<Plug>(m8-why)*           Show a short explanation.
+<M-]>  *<Plug>(m8-dismiss)*       Cancel or dismiss.
+
+                                                         *hl-M8Suggestion*
+M8Suggestion links to Comment by default. >
+    highlight link M8Suggestion Special
+<
+LUA API                                                           *m8-api*
+
+require("m8").setup(opts)                               *m8.setup()*
+        Validate options and reset the current session and mappings.
+require("m8").suggest()                                 *m8.suggest()*
+        Request at the current Insert-mode cursor.
+require("m8").accept()                                  *m8.accept()*
+require("m8").accept_word()                             *m8.accept_word()*
+        Return true if text was inserted, otherwise false.
+require("m8").why()                                     *m8.why()*
+        Show the suggestion's explanation in a non-focusable float.
+require("m8").dismiss()                                 *m8.dismiss()*
+        Cancel outstanding work and clear the preview.
+require("m8").status()                                  *m8.status()*
+        Return a status string.
+require("m8").provider(name)                            *m8.provider()*
+        Select a provider for this session. Return false for unknown names.
+require("m8").auto(enabled)                             *m8.auto()*
+        Enable or disable automatic requests for this session.
+
+CONTEXT AND PRIVACY                                            *m8-privacy*
+
+Requests send the filetype and nearby buffer text, including unsaved edits,
+to the chosen CLI. Context includes the cursor line (up to 4096 bytes),
+up to 40 preceding lines (6000 bytes) and 10 following lines (2000 bytes).
+Some sensitive paths and their symlinks are excluded. Other files may
+still contain secrets. Only use m8 with material you may share.
+
+Automatic mode and persistent workers are off by default. Requests may
+count toward provider usage even after cancellation. Each one-shot request
+starts a CLI in a private temporary directory. Codex exec uses read-only
+mode, ephemeral sessions and ignores user config. Claude uses restricted
+print mode with built-in tools disabled.
+
+With persistent = true, Codex uses app-server and a new ephemeral thread
+per completion. The server may load local Codex configuration. Claude
+keeps a running conversation for the current buffer. Workers stop on
+buffer leave or rename, provider switch, active request cancellation,
+setup, exit or after 60 seconds of inactivity.
+
+vim:tw=78:ts=8:noet:ft=help:norl:

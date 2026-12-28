@@ -6,7 +6,7 @@ vim.cmd("enew")
 vim.bo.swapfile = false
 vim.bo.filetype = "lua"
 vim.api.nvim_buf_set_lines(0, 0, -1, false, {
-	"-- Run :M8 provider claude to switch from Codex.",
+	"-- Use :M8 setup to choose a provider or sign in.",
 	"-- Press Alt-s to request, Alt-? to explain, Alt-l to accept or Alt-] to dismiss.",
 	"local function clamp(value, lower, upper)",
 	"    return ",
