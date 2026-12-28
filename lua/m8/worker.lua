@@ -22,7 +22,10 @@ function M.close()
 	local w = current
 	current = nil
 	if w then
-		stop_timer(w.timer)
+		stop_timer(w.barrier)
+		if w.turn then
+			stop_timer(w.turn.timer)
+		end
 		stop_timer(w.idle)
 		process.stop(w.id)
 	end
@@ -90,6 +93,20 @@ local function streamer(preview)
 	end
 end
 
+-- While an adapter resets its session the next request stays here, unsent.
+-- Only an unsent request can move to another process.
+local function dispatch(w)
+	local turn = w.turn
+	if not turn or not turn.input or w.barrier then
+		return
+	end
+	local input = turn.input
+	turn.input = nil
+	if not pcall(w.ask, input) then
+		w.fail("Cannot write to worker", "spawn")
+	end
+end
+
 -- Adapter methods: ask(input), receive(message), optional start() and abandon().
 -- send() writes a frame. delta() previews it. finish() resolves one turn.
 -- fail() retires the connection and fails any active turn.
@@ -147,7 +164,7 @@ local function connect(adapter, opts, cwd)
 			return
 		end
 		w.turn = nil
-		stop_timer(w.timer)
+		stop_timer(turn.timer)
 		rest(w)
 		turn.done(result, err, kind)
 	end
@@ -159,12 +176,36 @@ local function connect(adapter, opts, cwd)
 		local turn = w.turn
 		w.turn = nil
 		M.close()
+		if turn and turn.input then
+			local fresh = connect(adapter, opts, cwd)
+			if fresh then
+				fresh.turn = turn
+				dispatch(fresh)
+				return
+			end
+		end
 		if turn then
+			stop_timer(turn.timer)
 			turn.done(nil, reason, kind)
 		end
 	end
+	-- A reset must either finish promptly or retire this worker.
+	function w.hold(ms)
+		local timer
+		timer = vim.defer_fn(function()
+			if current == w and w.barrier == timer then
+				w.fail(adapter.name .. " session reset timed out", "timeout")
+			end
+		end, ms)
+		w.barrier = timer
+	end
+	function w.ready()
+		stop_timer(w.barrier)
+		w.barrier = nil
+		dispatch(w)
+	end
 	function w.delta(fragment)
-		if w.turn and w.turn.stream then
+		if w.turn and not w.turn.input and w.turn.stream then
 			w.turn.stream(fragment)
 		end
 	end
@@ -200,24 +241,26 @@ function M.request(adapter, opts, cwd, input, timeout, done, preview)
 		return
 	end
 	stop_timer(w.idle)
-	local turn = { done = done, stream = preview and streamer(preview) }
+	local turn = { done = done, input = input, stream = preview and streamer(preview) }
 	w.turn = turn
-	w.timer = vim.defer_fn(function()
-		if w.turn == turn then
-			w.fail(adapter.name .. " timed out", "timeout")
+	-- The original deadline and cancel handle follow an unsent turn across
+	-- a failed reset. Never retry a request after writing it to the CLI.
+	turn.timer = vim.defer_fn(function()
+		if current and current.turn == turn then
+			M.close()
+			done(nil, adapter.name .. " timed out", "timeout")
 		end
 	end, timeout)
-	if not pcall(w.ask, input) then
-		w.fail("Cannot write to worker", "spawn")
-	end
+	dispatch(w)
 	return function()
-		if current ~= w or w.turn ~= turn then
+		local owner = current
+		if not owner or owner.turn ~= turn then
 			return
 		end
-		w.turn = nil
-		stop_timer(w.timer)
-		rest(w)
-		if not w.abandon or not pcall(w.abandon) then
+		owner.turn = nil
+		stop_timer(turn.timer)
+		rest(owner)
+		if not turn.input and (not owner.abandon or not pcall(owner.abandon)) then
 			M.close()
 		end
 	end
