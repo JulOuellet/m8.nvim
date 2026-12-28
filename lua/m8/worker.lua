@@ -1,13 +1,21 @@
--- One optional JSON-lines connection. A cancelled turn retires its entire
--- connection so output from stale requests cannot cross the next boundary.
+-- One JSON-lines connection owns the process and its timers. Adapters own
+-- the wire protocol. An adapter that implements abandon() must isolate late
+-- replies itself. Otherwise a cancellation retires the entire connection.
 local process = require("m8.process")
 local M = {}
+local IDLE_MS = 5 * 60 * 1000
+local RESPAWN_MS = 10000
 local current
+local retry_at = {}
 
 local function stop_timer(t)
 	if t and not t:is_closing() then
 		t:close()
 	end
+end
+
+local function now()
+	return vim.uv.hrtime() / 1e6
 end
 
 function M.close()
@@ -20,11 +28,77 @@ function M.close()
 	end
 end
 
+-- Called when leaving a buffer. A stateful worker holds a conversation about
+-- that buffer. Isolated Codex threads can safely outlive it.
+function M.leave()
+	if current and current.stateful then
+		M.close()
+	end
+end
+
+local function reusable(name)
+	return current and current.name == name and (not current.stateful or current.buf == vim.api.nvim_get_current_buf())
+end
+
+-- True when warming would be pointless, either because a worker is up or
+-- because the last one died on its own moments ago.
+function M.settled(name)
+	return reusable(name) or (now() < (retry_at[name] or 0))
+end
+
+local function rest(w)
+	stop_timer(w.idle)
+	w.idle = vim.defer_fn(function()
+		if current == w and not w.turn then
+			M.close()
+		end
+	end, IDLE_MS)
+end
+
+-- Decode the "text" field while the reply is still streaming. Only complete
+-- JSON string prefixes are rendered, and never accepted.
+local function streamer(preview)
+	local partial, shown, closed = "", nil, false
+	return function(fragment)
+		if closed or type(fragment) ~= "string" or #partial > 8192 then
+			return
+		end
+		partial = partial .. fragment
+		local body = partial:match('^%s*{%s*"text"%s*:%s*"(.*)')
+		if not body then
+			return
+		end
+		-- A single chunk can contain the closing quote and the next field.
+		local escaped = false
+		for i = 1, #body do
+			local char = body:byte(i)
+			if char == 34 and not escaped then
+				body = body:sub(1, i - 1)
+				closed = true
+				break
+			end
+			escaped = char == 92 and not escaped
+		end
+		local ok, text = pcall(vim.json.decode, '"' .. body .. '"')
+		if ok and type(text) == "string" and not text:find("[%z\1-\8\11-\31\127]") then
+			local first = text:match("^[^\n]+")
+			if first and #first <= 4096 and first ~= shown then
+				shown = first
+				preview(first)
+			end
+		end
+	end
+end
+
+-- Adapter methods: ask(input), receive(message), optional start() and abandon().
+-- send() writes a frame. delta() previews it. finish() resolves one turn.
+-- fail() retires the connection and fails any active turn.
 local function connect(adapter, opts, cwd)
 	local w = adapter.worker(opts)
 	local carry = ""
 	local ok, id = pcall(vim.fn.jobstart, w.argv, {
 		cwd = cwd,
+		env = adapter.env and adapter.env(opts),
 		on_stdout = function(_, data)
 			if current ~= w then
 				return
@@ -36,7 +110,11 @@ local function connect(adapter, opts, cwd)
 				return
 			end
 			for _, line in ipairs(data) do
-				if current ~= w or not w.busy then
+				if current ~= w then
+					break
+				end
+				if #line > 1024 * 1024 then
+					w.fail("Worker response too large", "invalid")
 					break
 				end
 				local decoded, msg = pcall(vim.json.decode, line)
@@ -48,7 +126,8 @@ local function connect(adapter, opts, cwd)
 		on_exit = function(_, code)
 			if current == w then
 				w.id = nil
-				w.fail(adapter.name .. " worker exited " .. code, "exit")
+				retry_at[adapter.name] = now() + RESPAWN_MS
+				w.fail(adapter.name .. " worker exited " .. code, code >= 129 and code <= 192 and "signal" or "exit")
 			end
 		end,
 	})
@@ -58,92 +137,87 @@ local function connect(adapter, opts, cwd)
 	w.id = id
 	w.name = adapter.name
 	w.buf = vim.api.nvim_get_current_buf()
-	w.opts = opts
 	function w.send(message)
-		vim.fn.chansend(id, vim.json.encode(message) .. "\n")
+		assert(vim.fn.chansend(id, vim.json.encode(message) .. "\n") > 0)
+	end
+	-- Resolve the live request but keep the process.
+	function w.finish(result, err, kind)
+		local turn = w.turn
+		if current ~= w or not turn then
+			return
+		end
+		w.turn = nil
+		stop_timer(w.timer)
+		rest(w)
+		turn.done(result, err, kind)
+	end
+	-- The connection itself is no longer trustworthy.
+	function w.fail(reason, kind)
+		if current ~= w then
+			return
+		end
+		local turn = w.turn
+		w.turn = nil
+		M.close()
+		if turn then
+			turn.done(nil, reason, kind)
+		end
+	end
+	function w.delta(fragment)
+		if w.turn and w.turn.stream then
+			w.turn.stream(fragment)
+		end
+	end
+	current = w
+	if w.start and not pcall(w.start) then
+		M.close()
+		return
 	end
 	return w
 end
 
+-- Start the process ahead of the first request. This sends no source text.
+function M.warm(adapter, opts, cwd)
+	if M.settled(adapter.name) then
+		return
+	end
+	M.close()
+	local w = connect(adapter, opts, cwd)
+	if w then
+		rest(w)
+	else
+		retry_at[adapter.name] = now() + RESPAWN_MS
+	end
+end
+
 function M.request(adapter, opts, cwd, input, timeout, done, preview)
-	if current and (current.name ~= adapter.name or current.buf ~= vim.api.nvim_get_current_buf() or current.busy) then
+	if not reusable(adapter.name) or current.turn then
 		M.close()
 	end
-	current = current or connect(adapter, opts, cwd)
-	local w = current
+	local w = current or connect(adapter, opts, cwd)
 	if not w then
 		done(nil, "Cannot start " .. adapter.name, "spawn")
 		return
 	end
 	stop_timer(w.idle)
-	w.input = input
-	w.busy = true
-	local partial, shown = "", nil
-	function w.delta(fragment)
-		if not preview or not fragment or #partial > 8192 then
-			return
-		end
-		partial = partial .. fragment
-		-- Render only syntactically complete JSON string prefixes. Never accept
-		-- an unfinished turn, even when its first line is already visible.
-		local body = partial:match('^%s*{%s*"text"%s*:%s*"(.*)')
-		if not body then
-			return
-		end
-		-- A single chunk can contain the closing quote and the next field.
-		local escaped = false
-		for i = 1, #body do
-			local char = body:sub(i, i)
-			if char == '"' and not escaped then
-				body = body:sub(1, i - 1)
-				break
-			end
-			escaped = char == "\\" and not escaped
-		end
-		local ok, text = pcall(vim.json.decode, '"' .. body .. '"')
-		if ok and type(text) == "string" and not text:find("[%z\1-\8\11-\31\127]") then
-			local first = text:match("^[^\n]+")
-			if first and #first <= 4096 and first ~= shown then
-				shown = first
-				preview(first)
-			end
-		end
-	end
-	function w.fail(reason, kind)
-		if current ~= w then
-			return
-		end
-		M.close()
-		if w.busy then
-			done(nil, reason, kind)
-		end
-	end
-	function w.finish(result)
-		if current ~= w or not w.busy then
-			return
-		end
-		w.busy = false
-		w.input = nil
-		stop_timer(w.timer)
-		w.idle = vim.defer_fn(function()
-			if current == w and not w.busy then
-				M.close()
-			end
-		end, 60000)
-		done(result)
-	end
-	local deadline
-	deadline = vim.defer_fn(function()
-		if w.timer == deadline and w.busy then
+	local turn = { done = done, stream = preview and streamer(preview) }
+	w.turn = turn
+	w.timer = vim.defer_fn(function()
+		if w.turn == turn then
 			w.fail(adapter.name .. " timed out", "timeout")
 		end
 	end, timeout)
-	w.timer = deadline
-	if not pcall(w.ask) then
+	if not pcall(w.ask, input) then
 		w.fail("Cannot write to worker", "spawn")
 	end
 	return function()
-		if current == w and w.timer == deadline and w.busy then
+		if current ~= w or w.turn ~= turn then
+			return
+		end
+		w.turn = nil
+		stop_timer(w.timer)
+		rest(w)
+		if not w.abandon or not pcall(w.abandon) then
 			M.close()
 		end
 	end

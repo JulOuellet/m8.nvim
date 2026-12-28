@@ -7,7 +7,7 @@
 ---@field min_interval_ms? integer
 ---@field timeout_ms? integer
 ---@field cache_size? integer
----@field persistent? boolean Reuse CLI processes for one buffer at a time.
+---@field persistent? boolean Keep one warm CLI process instead of starting one per request.
 ---@field exclude? fun(buf:integer, path:string):boolean Additional exclusions.
 ---@field keymaps? table<string,string|false>|false
 local M = {}

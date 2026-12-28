@@ -87,13 +87,10 @@ function M.close()
 	end
 end
 
-function M.request(provider, model, context, timeout, done, preview)
-	local adapter = M.registry[provider]
-	if not M.available(provider) then
-		done(nil, provider .. " CLI is missing from PATH. Run :M8 setup", "missing")
-		return
-	end
+-- Settings shared by a request and the worker warmed up for it.
+local function prepare(adapter, model)
 	local cfg = require("m8.config").options
+	local provider = adapter.name
 	local effort = cfg.effort[provider]
 	if model == nil then
 		model = adapter.model
@@ -104,11 +101,50 @@ function M.request(provider, model, context, timeout, done, preview)
 	local ok, cwd = pcall(workspace)
 	if not ok then
 		dir = nil
+		return
+	end
+	local opts = {
+		model = model,
+		effort = effort,
+		prompt = prompt,
+		schema = vim.json.encode(schema),
+		schema_path = cwd .. "/schema.json",
+	}
+	return opts, cwd
+end
+
+-- Start the CLI before it is needed. No source text is sent.
+function M.warm(provider, model)
+	if not require("m8.config").options.persistent or require("m8.worker").settled(provider) then
+		return
+	end
+	if not M.available(provider) then
+		return
+	end
+	local adapter = M.registry[provider]
+	local opts, cwd = prepare(adapter, model)
+	if opts then
+		require("m8.worker").warm(adapter, opts, cwd)
+	end
+end
+
+function M.leave()
+	if package.loaded["m8.worker"] then
+		require("m8.worker").leave()
+	end
+end
+
+function M.request(provider, model, context, timeout, done, preview)
+	local adapter = M.registry[provider]
+	if not M.available(provider) then
+		done(nil, provider .. " CLI is missing from PATH. Run :M8 setup", "missing")
+		return
+	end
+	local opts, cwd = prepare(adapter, model)
+	if not opts then
 		done(nil, "Cannot create a private m8 directory", "spawn")
 		return
 	end
-	local opts =
-		{ model = model, effort = effort, schema = vim.json.encode(schema), schema_path = cwd .. "/schema.json" }
 	local input = prompt .. vim.json.encode(context) .. "\n"
 	local function finish(out, err, kind)
 		if err then
@@ -117,7 +153,7 @@ function M.request(provider, model, context, timeout, done, preview)
 			done(M.decode(out))
 		end
 	end
-	if cfg.persistent then
+	if require("m8.config").options.persistent then
 		return require("m8.worker").request(adapter, opts, cwd, input, timeout, finish, preview)
 	end
 	return process.run(adapter.command(opts), cwd, input, timeout, finish)

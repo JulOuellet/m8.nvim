@@ -188,3 +188,48 @@ for _, name in ipairs({ "codex", "claude" }) do
 		wait_for([[not vim.uv.kill(tonumber(vim.fn.readfile(D.."/workers")[1]),0)]])
 	end)
 end
+
+case("a crashing worker is not respawned on every InsertEnter", function()
+	install("codex", 'echo $$ >> "$PATH/workers"; exit 3')
+	lua([[M.setup({provider="codex",auto=true,persistent=true});A.nvim_buf_set_name(0,D.."/example.lua")]])
+	keys("i<Esc>")
+	lua("vim.wait(100)")
+	keys("i<Esc>i<Esc>")
+	lua("vim.wait(100)")
+	eq(lua([[return #vim.fn.readfile(D.."/workers")]]), 1)
+end)
+
+for _, name in ipairs({ "codex", "claude" }) do
+	case(name .. " warms without sending source and respects buffer lifetime", function()
+		install(
+			name,
+			[=[
+            echo $$ >> "$PATH/workers"
+            while IFS= read -r msg; do
+                printf '%s\n' "$msg" >> "$PATH/input"
+            done
+        ]=]
+		)
+		lua([[M.setup({provider=...,persistent=true});A.nvim_buf_set_name(0,D.."/example.lua")]], name)
+		keys("i<Esc>")
+		lua("vim.wait(80)")
+		eq(lua([[return vim.fn.filereadable(D.."/workers")]]), 0)
+		lua([[vim.cmd("M8 auto on");vim.b.m8_disable=true]])
+		keys("i<Esc>")
+		lua("vim.wait(80)")
+		eq(lua([[return vim.fn.filereadable(D.."/workers")]]), 0)
+		lua([[vim.b.m8_disable=nil;A.nvim_buf_set_lines(0,0,-1,false,{"PRIVATE_MARKER"})]])
+		keys("i<Esc>i<Esc>")
+		wait_for([[vim.fn.filereadable(D.."/workers")==1]])
+		lua([[vim.cmd("enew!")]])
+		lua("vim.wait(300)")
+		eq(lua([[return vim.uv.kill(tonumber(vim.fn.readfile(D.."/workers")[1]),0)==0]]), name == "codex")
+		eq(lua([[return #vim.fn.readfile(D.."/workers")]]), 1)
+		eq(
+			lua(
+				[[return vim.fn.filereadable(D.."/input")==0 or not table.concat(vim.fn.readfile(D.."/input")):find("PRIVATE_MARKER")]]
+			),
+			true
+		)
+	end)
+end
