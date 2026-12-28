@@ -174,9 +174,17 @@ end)
 case("demo accepts an automatic suggestion after :M8 auto on", function()
 	lua([[
 		fake("codex", [=[
-			while IFS= read -r line; do last=$line; done
-			printf '%s\n' "$last" > "$M8_TESTDIR/prompt"
-			echo '{"text":"min(upper, math.max(lower, value))","why":"Clamp"}'
+			while IFS= read -r msg; do
+				case "$msg" in
+				*'"method":"initialize"'*) echo '{"id":1,"result":{}}' ;;
+				*thread/start*) n=$((n+1)); [ $n = 1 ] && echo '{"id":2,"result":{"thread":{"id":"t"}}}' ;;
+				*turn/start*)
+					printf '%s\n' "$msg" > "$M8_TESTDIR/prompt"
+					echo '{"id":3,"result":{"turn":{"id":"u"}}}'
+					echo '{"method":"item/completed","params":{"threadId":"t","item":{"type":"agentMessage","text":"{\"text\":\"min(upper, math.max(lower, value))\",\"why\":\"Clamp\"}"}}}'
+					echo '{"method":"turn/completed","params":{"threadId":"t","turn":{"status":"completed"}}}' ;;
+				esac
+			done
 		]=])
 		vim.cmd("luafile examples/try.lua")
 	]])
@@ -184,7 +192,12 @@ case("demo accepts an automatic suggestion after :M8 auto on", function()
 	eq(lua("return require('m8.state').auto"), false)
 	keys("<Esc>:M8 auto on<CR>Amath.")
 	wait_for("mark()=='min(upper, math.max(lower, value))'")
-	eq(lua([[return vim.endswith(vim.json.decode(vim.fn.readfile(D.."/prompt")[1]).prefix, "return math.")]]), true)
+	eq(
+		lua(
+			[[return vim.endswith(vim.json.decode(vim.json.decode(vim.fn.readfile(D.."/prompt")[1]).params.input[1].text).prefix, "return math.")]]
+		),
+		true
+	)
 	keys("<M-l>")
 	wait_for("line()=='    return math.min(upper, math.max(lower, value))'")
 end)
@@ -200,4 +213,24 @@ case("auto status explains skipped buffers and interrupted requests", function()
 	keys("<Esc>")
 	wait_for("R[1].cancelled")
 	eq(lua([[return M.status():find("cancelled",1,true)~=nil]]), true)
+end)
+
+case("streaming previews stay marked pending until validation", function()
+	lua([[
+        stub()
+        P.request=function(_,_,_,_,done,preview)
+            finish=done
+            preview("math.max(a, b)")
+            return function() end
+        end
+    ]])
+	keys("ireturn <M-s>")
+	wait_for("finish~=nil")
+	eq((screen(1):gsub(" +", " ")), "return math.max(a, b) m8 · codex…")
+	keys("<M-l>")
+	eq(lua("return line()"), "return ")
+	lua([[finish({text="math.max(a, b)"})]])
+	eq(screen(1), "return math.max(a, b)")
+	keys("<M-l>")
+	wait_for("line()=='return math.max(a, b)'")
 end)
