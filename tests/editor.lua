@@ -156,6 +156,21 @@ case("repeated malformed automatic replies eventually pause", function()
 	end
 end)
 
+case("a rate limit backs off without pausing automatic mode", function()
+	lua("stub({auto=true,debounce_ms=10,min_interval_ms=0})")
+	keys("ia")
+	wait_for("#R==1")
+	lua([[R[1].done(nil,"codex is rate limited","limited")]])
+	eq(lua("return require('m8.state').auto"), true)
+	keys("b")
+	lua("vim.wait(60)")
+	eq(lua("return #R"), 1)
+	eq(lua([[return M.status():find("rate limited",1,true)~=nil]]), true)
+	lua("require('m8.state').resume_at=0")
+	keys("c")
+	wait_for("#R==2")
+end)
+
 case("demo accepts an automatic suggestion after :M8 auto on", function()
 	lua([[
 		fake("codex", [=[

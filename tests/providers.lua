@@ -143,19 +143,32 @@ case("explicit cancellation resolves once", function()
 	eq(lua("return {failure,count}"), { "cancelled", 1 })
 end)
 
-local codex = [[
+-- Stand-ins hold the reply to any source containing "slow" until interrupted,
+-- then emit it late, so that a leaked stale reply would be visible.
+local codex = [=[
 echo $$ >> "$PATH/workers"
+reply() {
+	echo "{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"$1\",\"delta\":\"{\\\"text\\\":\\\"hel\"}}"
+	echo "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"$1\",\"item\":{\"type\":\"agentMessage\",\"text\":\"{\\\"text\\\":\\\"$2\\\"}\"}}}"
+	echo "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"$1\",\"turn\":{\"status\":\"completed\"}}}"
+}
 while IFS= read -r msg; do
+	id=${msg#*\"id\":}; id=${id%%[,\}]*}
+	th=${msg#*\"threadId\":\"}; th=${th%%\"*}
 	case "$msg" in
-	*'"method":"initialize"'*) echo '{"id":1,"result":{}}' ;;
-	*thread/start*) id=${id:-2}; echo "{\"id\":$id,\"result\":{\"thread\":{\"id\":\"test\"}}}";id=$((id+3)) ;;
+	*'"method":"initialize"'*) echo "{\"id\":$id,\"result\":{}}" ;;
+	*thread/start*) n=$((n+1)); echo "{\"id\":$id,\"result\":{\"thread\":{\"id\":\"t$n\"}}}" ;;
 	*turn/start*)
-		echo '{"method":"item/agentMessage/delta","params":{"threadId":"test","delta":"{\"text\":\"hel"}}'
-		echo '{"method":"item/completed","params":{"threadId":"test","item":{"type":"agentMessage","text":"{\"text\":\"hello\"}"}}}'
-		echo '{"method":"turn/completed","params":{"threadId":"test","turn":{"status":"completed"}}}' ;;
+		echo "{\"id\":$id,\"result\":{\"turn\":{\"id\":\"u\"}}}"
+		case "$msg" in
+		*slow*) ;;
+		*limited*) echo "{\"method\":\"error\",\"params\":{\"threadId\":\"$th\",\"willRetry\":true,\"error\":{\"codexErrorInfo\":{\"responseStreamDisconnected\":{\"httpStatusCode\":429}}}}}" ;;
+		*) reply "$th" hello ;;
+		esac ;;
+	*turn/interrupt*) echo "{\"id\":$id,\"result\":{}}"; reply "$th" stale ;;
 	esac
 done
-]]
+]=]
 local claude = [[
 echo $$ >> "$PATH/workers"
 while IFS= read -r msg; do
