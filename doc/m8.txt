@@ -46,11 +46,11 @@ setup() to customize defaults or when loading the module directly. >
     require("m8").setup({
         provider = "auto",
         auto = false,
-        debounce_ms = 750,
-        min_interval_ms = 1500,
+        debounce_ms = 350,
+        min_interval_ms = 1000,
         timeout_ms = 30000,
         cache_size = 8,
-        persistent = false,
+        persistent = true,
         models = { codex = "gpt-6-luna", claude = "haiku" },
         effort = { codex = "low", claude = "low" },
         exclude = function(buf, path)
@@ -79,8 +79,10 @@ min_interval_ms after the previous request. The in-memory suggestion
 cache matches exact prefix, suffix, buffer, language and provider. Set
 cache_size to 0 to disable it. Manual requests always bypass the cache.
 
-Persistent workers are experimental. See |m8-privacy|. Streamed previews
-become acceptable only when the full response has passed validation.
+A persistent worker avoids starting a CLI for every request. Set persistent
+to false to disable it. See |m8-privacy|. The provider label stays visible
+while a suggestion streams. Accept the suggestion once that label disappears
+and the full response has passed validation.
 Use |hl-M8Suggestion| to change the appearance of a preview.
 
 MAPPINGS                                                     *m8-mappings*
@@ -128,21 +130,22 @@ up to 40 preceding lines (6000 bytes) and 10 following lines (2000 bytes).
 Some sensitive paths and their symlinks are excluded. Other files may
 still contain secrets. Only use m8 with material you may share.
 
-Automatic mode and persistent workers are off by default. Requests may
-count toward provider usage even after cancellation. Each one-shot request
-starts a CLI in a private temporary directory. Codex exec uses read-only
+Automatic mode is off by default. Requests may count toward provider usage
+even after cancellation. Each CLI runs in a private temporary directory.
+With persistent = false each request starts a new CLI. Codex uses read-only
 mode, ephemeral sessions and ignores user config. Claude uses restricted
 print mode with built-in tools disabled.
 
-With persistent = true, Codex uses app-server and a new ephemeral thread
-per completion. The server may load local Codex configuration. Claude
+By default m8 keeps one worker. Codex uses a new ephemeral thread without
+tools per completion. The server may load local Codex configuration. Claude
 allows slash commands for /clear and passes source as JSON. After each
 completed or interrupted turn, m8 waits for confirmation that Claude reset
 the conversation before sending more source. If that fails, m8 replaces
 the process. Claude stops on buffer leave. A worker that detects a rate
 limit holds automatic requests for 30 seconds.
-Both workers stop on buffer rename, provider switch, setup,
-exit or after five minutes of inactivity. After the first request or with
+
+Both workers stop on buffer rename, provider switch, setup, exit or after
+five minutes of inactivity. After the first request or with
 automatic mode enabled, |InsertEnter| can start the CLI without sending
 source text.
 
