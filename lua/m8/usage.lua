@@ -14,9 +14,34 @@ function M.get(name)
 			accepted = 0,
 			cached = 0,
 			elapsed = 0,
+			reports = 0,
+			input = 0,
+			output = 0,
+			prices = 0,
+			usd = 0,
 		}
 	end
 	return totals[name]
+end
+
+local function valid(n)
+	return type(n) == "number" and n >= 0 and n < math.huge
+end
+
+-- Only CLI metadata is eligible, even if the model returns a usage field.
+function M.report(stats, usage)
+	if not usage then
+		return
+	end
+	if valid(usage.input) and valid(usage.output) then
+		stats.reports = stats.reports + 1
+		stats.input = stats.input + usage.input
+		stats.output = stats.output + usage.output
+	end
+	if valid(usage.usd) then
+		stats.prices = stats.prices + 1
+		stats.usd = stats.usd + usage.usd
+	end
 end
 
 local function append_column(lines, name)
@@ -28,6 +53,9 @@ local function append_column(lines, name)
 		index = index + 1
 		local left = lines[index] or (" %-19s"):format(label)
 		lines[index] = left .. ("%14s"):format(value or "-")
+	end
+	local function coverage(n)
+		return requests > 0 and ("%d/%d"):format(n, requests)
 	end
 	row("This session", name)
 	row("Requests", requests)
@@ -41,6 +69,14 @@ local function append_column(lines, name)
 	row("Accepted", s.accepted)
 	row("Acceptance", s.shown > 0 and ("%.0f%%"):format(100 * s.accepted / s.shown))
 	row("Mean preview time", fresh > 0 and ("%.0f ms"):format(s.elapsed / fresh))
+	row("", "")
+	row("Token reports", coverage(s.reports))
+	row("  Input tokens", s.reports > 0 and s.input)
+	row("  Output tokens", s.reports > 0 and s.output)
+	row("  Total tokens", s.reports > 0 and s.input + s.output)
+	row("Cost reports", coverage(s.prices))
+	local usd = ("$%.8f"):format(s.usd):gsub("(%..%d%d-)0+$", "%1")
+	row("Estimated USD", s.prices > 0 and usd)
 end
 
 function M.open()
@@ -48,6 +84,7 @@ function M.open()
 	for _, name in ipairs(require("m8.providers").names) do
 		append_column(lines, name)
 	end
+	lines[#lines + 1] = " CLI estimates only. Missing data shows as -."
 	local api = vim.api
 	local buf = api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
@@ -69,7 +106,10 @@ function M.open()
 		noautocmd = true,
 	})
 	local ns = api.nvim_create_namespace("m8.usage")
-	api.nvim_buf_set_extmark(buf, ns, 0, 0, { line_hl_group = "Title" })
+	for _, index in ipairs({ 0, 13, 17 }) do
+		api.nvim_buf_set_extmark(buf, ns, index, 0, { line_hl_group = "Title" })
+	end
+	api.nvim_buf_set_extmark(buf, ns, #lines - 1, 0, { line_hl_group = "Comment" })
 	local function close()
 		if api.nvim_win_is_valid(win) then
 			api.nvim_win_close(win, true)

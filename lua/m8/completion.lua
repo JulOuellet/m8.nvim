@@ -132,11 +132,12 @@ local function request(manual, instruction)
 	state.last_request = started
 	state.used = true
 	ui.waiting(pos, name)
-	local function finish(result, failure, kind)
+	local function finish(result, failure, kind, report)
 		if active ~= pending then
 			return
 		end
 		pending.cancel = nil
+		usage.report(stats, report)
 		M.dismiss()
 		if not context.current(pos) or not context.allowed(pos.buf) then
 			return
