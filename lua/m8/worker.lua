@@ -102,12 +102,12 @@ local function dispatch(w)
 	end
 	local input = turn.input
 	turn.input = nil
-	if not pcall(w.ask, input) then
+	if not pcall(w.ask, input, turn.options) then
 		w.fail("Cannot write to worker", "spawn")
 	end
 end
 
--- Adapter methods: ask(input), receive(message), optional start() and abandon().
+-- Adapter methods: ask(input, options), receive(message), optional start() and abandon().
 -- send() writes a frame. delta() previews it. finish() resolves one turn.
 -- fail() retires the connection and fails any active turn.
 local function connect(adapter, opts, cwd)
@@ -241,7 +241,7 @@ function M.request(adapter, opts, cwd, input, timeout, done, preview)
 		return
 	end
 	stop_timer(w.idle)
-	local turn = { done = done, input = input, stream = preview and streamer(preview) }
+	local turn = { done = done, input = input, options = opts, stream = preview and streamer(preview) }
 	w.turn = turn
 	-- The original deadline and cancel handle follow an unsent turn across
 	-- a failed reset. Never retry a request after writing it to the CLI.

@@ -347,3 +347,25 @@ case("Claude cancels queued source and respects its original deadline", function
 	eq(lua("return events"), { "hel", "hello", "timeout" })
 	eq(lua('return lines("requests")'), 1)
 end)
+
+case("one-shot Ask sends the cursor line and requests the edit schema", function()
+	install("codex", record .. [[echo '{"replace":"old","text":"first\nsecond","why":"expanded"}']])
+	lua([[M.setup({persistent=false,provider="codex"})]])
+	keys("iold<M-a>")
+	wait_for([[vim.bo.buftype=="nofile"]])
+	keys("expand this<CR>")
+	wait_for("mark()=='- '")
+	eq(lua([[return vim.json.decode(vim.fn.readfile(D.."/input")[1]).cursor_line]]), "old")
+	eq(
+		lua([[
+		local args=vim.fn.readfile(D.."/argv")
+		local path=args[vim.fn.index(args,"--output-schema")+2]
+		return vim.json.decode(vim.fn.readfile(path)[1]).required
+	]]),
+		{ "text", "why", "replace" }
+	)
+	keys("<M-l>")
+	wait_for("line()=='second'")
+	keys("<Esc>u")
+	eq(lua([[return A.nvim_buf_get_lines(0,0,-1,false)]]), { "old" })
+end)

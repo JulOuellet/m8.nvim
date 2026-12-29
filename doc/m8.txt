@@ -31,9 +31,16 @@ COMMANDS                                                     *m8-commands*
         such as "Parse argv here" and press <CR>. The provider receives
         your instruction and the usual nearby code. Press <Esc> or <C-c>
         to cancel before sending. See |m8-privacy|.
-        Review the insertion in Insert mode. In Normal mode the insertion
-        point follows the current character. Use <M-l> to accept or <M-]>
-        to dismiss. Prompted suggestions stay out of the automatic cache.
+        Place the cursor on a line to change it and nearby lines. Ask
+        waits for the full response, then shows an inline diff. Removed
+        lines start with - and added lines start with +. The original
+        block must match the nearby code exactly and include the cursor
+        line. Ambiguous edits are discarded.
+
+        Pure insertions appear as ghost text at the cursor, after the
+        current character if you started in Normal mode. Press <M-l> to
+        accept or <M-]> to dismiss. Use <Esc>u to undo the whole edit.
+        Ask requests stay out of the automatic cache.
 
 :M8 suggest                                                 *:M8-suggest*
         Append after the cursor and request a suggestion. Also works via
@@ -104,8 +111,8 @@ mapping to false. Existing global mappings take priority. Check
 <
 <M-a>  *<Plug>(m8-ask)*           Ask for code in Normal or Insert mode.
 <M-s>  *<Plug>(m8-suggest)*       Request a suggestion.
-<M-l>  *<Plug>(m8-accept)*        Insert the remaining suggestion.
-<M-w>  *<Plug>(m8-accept-word)*   Insert one word or punctuation mark.
+<M-l>  *<Plug>(m8-accept)*        Accept the edit or ghost text.
+<M-w>  *<Plug>(m8-accept-word)*   Take a word of ghost text.
 <M-?>  *<Plug>(m8-why)*           Show a short explanation.
 <M-]>  *<Plug>(m8-dismiss)*       Cancel or dismiss.
 

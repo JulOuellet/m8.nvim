@@ -122,13 +122,13 @@ function M.worker(opts)
 			return
 		end
 		local t = { thread = spare }
-		local input = queued.input
+		local request = queued
 		turn, spare, queued = t, nil, nil
 		call("turn/start", {
 			threadId = t.thread,
-			input = { { type = "text", text = input } },
+			input = { { type = "text", text = request.input } },
 			effort = opts.effort or nil,
-			outputSchema = vim.json.decode(opts.schema),
+			outputSchema = request.schema,
 		}, function(result, err)
 			if err then
 				call("thread/unsubscribe", { threadId = t.thread })
@@ -159,8 +159,8 @@ function M.worker(opts)
 			prepare()
 		end)
 	end
-	function w.ask(input)
-		queued = { input = input }
+	function w.ask(input, options)
+		queued = { input = input, schema = (options or opts).schema }
 		prepare()
 		begin()
 	end
