@@ -114,3 +114,28 @@ case("Ask discards a diff after further typing and on dismissal", function()
 	keys("<M-l>")
 	eq(lua("return line()"), "abfc")
 end)
+
+case("Ask wraps a single line even at the file boundaries", function()
+	ask({ "print('猫')" }, 1, 7, "wrap this call")
+	eq(lua("return R[1].ctx.cursor_line"), "print('猫')")
+	propose("print('猫')", "begin()\nprint('猫')\nfinish()")
+	eq(screen(1), "+ begin()")
+	eq(screen(2), "print('猫')")
+	eq(screen(3), "+ finish()")
+	keys("<M-l>")
+	wait_for("#marks()==0")
+	eq(lua("return contents()"), { "begin()", "print('猫')", "finish()" })
+end)
+
+case("Ask brings additions below a low cursor into view", function()
+	local code = {}
+	for i = 1, 48 do
+		code[i] = "line " .. i
+	end
+	ask(code, 46, 0, "expand this line")
+	lua([[vim.fn.winrestview({topline=46-A.nvim_win_get_height(0)+1})]])
+	propose("line 46", "one\ntwo\nthree")
+	local bottom = lua("return A.nvim_win_get_height(0)")
+	eq(screen(bottom), "+ three")
+	eq(lua("return contents()"), code)
+end)

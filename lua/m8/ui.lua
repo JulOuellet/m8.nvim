@@ -105,6 +105,26 @@ function M.diff(pos, hunks)
 			})
 		end
 	end
+
+	-- Include virtual lines at the edges of the viewport. Neovim normally
+	-- scrolls only to keep the cursor itself visible.
+	local top = vim.fn.line("w0") - 1
+	local first = math.min(hunks[1].first, pos.row)
+	local last = math.max(hunks[#hunks].last, pos.row + 1)
+	if top > first then
+		top = math.max(0, first - 2)
+	end
+	local range = { start_row = top }
+	if last < count then
+		range.end_row, range.end_vcol = last, 0
+	end
+	local overflow = api.nvim_win_text_height(pos.win, range).all - api.nvim_win_get_height(pos.win)
+	top = math.min(first, top + math.max(0, overflow))
+	local leading = hunks[1]
+	local fill = leading.first == top and leading.last == top and #leading.lines or 0
+	if top ~= vim.fn.line("w0") - 1 or fill > 0 then
+		vim.fn.winrestview({ topline = top + 1, topfill = fill })
+	end
 end
 
 function M.render(pos, text)
