@@ -52,6 +52,7 @@ case("Ask replaces a surrounding C block and previews only changed lines", funct
 		lua("return contents()"),
 		{ code[1], "    for (int i = 1; i < argc; i++) {", "        puts(argv[i]);", code[4], code[5], code[6] }
 	)
+	eq(lua([[local s=require("m8.usage").get("codex");return {s.ask,s.accepted,s.shown}]]), { 1, 1, 1 })
 	keys("<Esc>u")
 	eq(lua("return contents()"), code)
 end)
