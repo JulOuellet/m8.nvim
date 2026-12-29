@@ -49,6 +49,28 @@ function M.command(opts, stream)
 	return argv
 end
 
+-- Claude reports uncached input separately from cache reads and writes.
+local function report(msg)
+	local u = msg.usage
+	local result = { usd = msg.total_cost_usd }
+	if type(u) == "table" and type(u.input_tokens) == "number" then
+		local reads, writes = u.cache_read_input_tokens or 0, u.cache_creation_input_tokens or 0
+		if type(reads) == "number" and type(writes) == "number" then
+			result.input = u.input_tokens + reads + writes
+			result.output = u.output_tokens
+		end
+	end
+	return result
+end
+
+function M.parse(out)
+	local ok, msg = pcall(vim.json.decode, out)
+	if ok and type(msg) == "table" and msg.type == "result" then
+		return msg, report(msg)
+	end
+	return out
+end
+
 -- A successful command result alone is insufficient. Claude also reports
 -- success when /clear is unavailable. Match both events to our command.
 local RESET_MS = 1500
@@ -133,7 +155,7 @@ function M.worker(opts)
 			return
 		elseif msg.type == "result" then
 			w.hold(RESET_MS)
-			w.finish(msg)
+			w.finish(msg, nil, nil, report(msg))
 			clear()
 		elseif msg.type == "stream_event" and msg.event and msg.event.delta then
 			w.delta(msg.event.delta.text)

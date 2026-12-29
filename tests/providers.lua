@@ -52,14 +52,31 @@ printf '%s\n' "$@" > "$PATH/argv"
 while IFS= read -r line; do last=$line; done
 printf '%s\n' "$last" > "$PATH/input"
 ]]
+local function exec_reply(value)
+	local item = { type = "agent_message", text = vim.json.encode(value) }
+	return record
+		.. ("printf '%%s\n' '%s' '%s'"):format(
+			vim.json.encode({ type = "item.completed", item = item }),
+			vim.json.encode({
+				type = "turn.completed",
+				usage = { input_tokens = 12, cached_input_tokens = 3, output_tokens = 4 },
+			})
+		)
+end
+
 case("actual subprocess argv, stdin, schema, models and structured output", function()
-	install("codex", record .. [[echo '{"text":"reply"}']])
-	install("claude", record .. [[printf '%s\n' '{"type":"result","result":"```json\n{\"text\":\"猫\"}\n```"}']])
+	install("codex", exec_reply({ text = "reply" }))
+	install(
+		"claude",
+		record
+			.. [[printf '%s\n' '{"type":"result","usage":{"input_tokens":2,"output_tokens":5,"cache_read_input_tokens":3,"cache_creation_input_tokens":4},"total_cost_usd":0.015,"result":"```json\n{\"text\":\"猫\"}\n```"}']]
+	)
 	lua([[M.setup({persistent=false,models={codex="demo"},effort={codex="medium"}})]])
 	keys("ireturn <M-s>")
 	wait_for("mark()=='reply'")
+	eq(lua([[local s=require("m8.usage").get("codex");return {s.reports,s.input,s.output,s.prices}]]), { 1, 12, 4, 0 })
 	local args = lua([[return vim.fn.readfile(D.."/argv")]])
-	for _, flag in ipairs({ "exec", "read-only", "--output-schema", "--ignore-user-config", "demo", "medium" }) do
+	for _, flag in ipairs({ "exec", "--json", "read-only", "--output-schema", "--ignore-user-config", "demo", "medium" }) do
 		eq(vim.tbl_contains(args, flag), true)
 	end
 	eq(lua([[return vim.json.decode(vim.fn.readfile(D.."/input")[1]).prefix]]), "return ")
@@ -71,6 +88,10 @@ case("actual subprocess argv, stdin, schema, models and structured output", func
 	)
 	lua([[M.provider("claude");M.suggest()]])
 	wait_for("mark()=='猫'")
+	eq(
+		lua([[local s=require("m8.usage").get("claude");return {s.reports,s.input,s.output,s.prices,s.usd}]]),
+		{ 1, 9, 5, 1, 0.015 }
+	)
 	local ca = lua([[return vim.fn.readfile(D.."/argv")]])
 	for _, flag in ipairs({
 		"haiku",
@@ -155,6 +176,9 @@ end)
 local codex = [=[
 echo $$ >> "$PATH/workers"
 reply() {
+	for n in 4 17; do
+		echo "{\"method\":\"thread/tokenUsage/updated\",\"params\":{\"threadId\":\"$1\",\"tokenUsage\":{\"total\":{\"inputTokens\":$n,\"outputTokens\":2}}}}"
+	done
 	echo "{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"$1\",\"delta\":\"{\\\"text\\\":\\\"hel\"}}"
 	echo "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"$1\",\"item\":{\"type\":\"agentMessage\",\"text\":\"{\\\"text\\\":\\\"$2\\\"}\"}}}"
 	echo "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"$1\",\"turn\":{\"status\":\"completed\"}}}"
@@ -349,7 +373,7 @@ case("Claude cancels queued source and respects its original deadline", function
 end)
 
 case("one-shot Ask sends the cursor line and requests the edit schema", function()
-	install("codex", record .. [[echo '{"replace":"old","text":"first\nsecond","why":"expanded"}']])
+	install("codex", exec_reply({ replace = "old", text = "first\nsecond", why = "expanded" }))
 	lua([[M.setup({persistent=false,provider="codex"})]])
 	keys("iold<M-a>")
 	wait_for([[vim.bo.buftype=="nofile"]])
@@ -369,3 +393,20 @@ case("one-shot Ask sends the cursor line and requests the edit schema", function
 	keys("<Esc>u")
 	eq(lua([[return A.nvim_buf_get_lines(0,0,-1,false)]]), { "old" })
 end)
+
+for _, provider in ipairs({ "codex", "claude" }) do
+	case(provider .. " counts one usage summary per worker turn", function()
+		worker(provider)
+		keys("i<M-s>")
+		wait_for([[mark()=="hello"]])
+		keys("<M-l><M-s>")
+		wait_for([[mark()=="hello"]])
+		eq(
+			lua(
+				[[local s=require("m8.usage").get(...);return {s.manual,s.reports,s.input,s.output,s.prices}]],
+				provider
+			),
+			{ 2, 2, 34, 4, provider == "claude" and 2 or 0 }
+		)
+	end)
+end

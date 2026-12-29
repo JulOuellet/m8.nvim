@@ -174,12 +174,13 @@ function M.request(provider, model, context, timeout, done, preview)
 		return
 	end
 	local input = vim.json.encode(context) .. "\n"
-	local function finish(out, err, kind)
+	local function finish(out, err, kind, report)
 		if err then
-			done(nil, err, kind)
-		else
-			done(M.decode(out, ask))
+			done(nil, err, kind, report)
+			return
 		end
+		local result, reason, problem = M.decode(out, ask)
+		done(result, reason, problem, report)
 	end
 	if require("m8.config").options.persistent then
 		return require("m8.worker").request(adapter, opts, cwd, input, timeout, finish, preview)
@@ -187,7 +188,13 @@ function M.request(provider, model, context, timeout, done, preview)
 	if not adapter.system_prompt then
 		input = prompt .. input
 	end
-	return process.run(adapter.command(opts), cwd, input, timeout, finish, adapter.env and adapter.env(opts))
+	return process.run(adapter.command(opts), cwd, input, timeout, function(out, err, kind)
+		if err then
+			return finish(nil, err, kind)
+		end
+		local answer, report = adapter.parse(out)
+		finish(answer, nil, nil, report)
+	end, adapter.env and adapter.env(opts))
 end
 
 return M

@@ -17,6 +17,7 @@ function M.command(opts)
 	local argv = {
 		"codex",
 		"exec",
+		"--json",
 		"--ephemeral",
 		"--skip-git-repo-check",
 		"--ignore-user-config",
@@ -38,6 +39,26 @@ function M.command(opts)
 	end
 	table.insert(argv, "-")
 	return argv
+end
+
+-- One-shot exec emits JSON Lines. Only the CLI's turn summary is usage.
+function M.parse(out)
+	local answer, report
+	for line in out:gmatch("[^\r\n]+") do
+		local ok, event = pcall(vim.json.decode, line)
+		if ok and type(event) == "table" then
+			if
+				event.type == "item.completed"
+				and type(event.item) == "table"
+				and event.item.type == "agent_message"
+			then
+				answer = event.item.text
+			elseif event.type == "turn.completed" and type(event.usage) == "table" then
+				report = { input = event.usage.input_tokens, output = event.usage.output_tokens }
+			end
+		end
+	end
+	return answer, report
 end
 
 local function limited(err)
@@ -192,18 +213,24 @@ function M.worker(opts)
 		if msg.method == "turn/completed" then
 			call("thread/unsubscribe", { threadId = p.threadId })
 			if live then
-				local answer = turn.answer
+				local answer, report = turn.answer, turn.report
 				turn = nil
 				if p.turn.status == "completed" then
-					w.finish(answer or "")
+					w.finish(answer or "", nil, nil, report)
 				elseif limited(p.turn.error) then
 					reject(p.turn.error)
 				else
-					w.finish(nil, "Codex turn failed", "exit")
+					w.finish(nil, "Codex turn failed", "exit", report)
 				end
 			end
 		elseif not live then
 			return
+		elseif msg.method == "thread/tokenUsage/updated" and type(p.tokenUsage) == "table" then
+			-- Each m8 thread owns one turn. Notifications are cumulative.
+			local total = p.tokenUsage.total
+			if type(total) == "table" then
+				turn.report = { input = total.inputTokens, output = total.outputTokens }
+			end
 		elseif msg.method == "item/agentMessage/delta" then
 			w.delta(p.delta)
 		elseif msg.method == "item/completed" and p.item.type == "agentMessage" then

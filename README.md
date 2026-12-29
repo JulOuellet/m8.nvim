@@ -74,7 +74,7 @@ If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work 
 | `:M8 login [codex\|claude]` | Open the official CLI login in a terminal split |
 | `:M8 provider codex`, `:M8 provider claude`, `:M8 provider auto` | Select a provider for this session |
 | `:M8` or `:M8 status` | Show the active provider, automatic mode and last result |
-| `:M8 usage` | Compare session activity by provider |
+| `:M8 usage` | Compare session activity, tokens and available cost estimates by provider |
 | `:M8 suggest` | Request after the cursor from Normal mode |
 | `:M8 auto on`, `:M8 auto off` | Enable or disable requests after typing pauses in named buffers |
 | `:help m8` | Read the manual |
@@ -86,6 +86,10 @@ Auto selection prefers an installed Codex CLI, followed by Claude. It checks exe
 Run `:M8 usage` to compare Codex and Claude in the current Neovim session. Press **q** or **Esc** to close. Opening the report makes no provider requests. Only aggregate counters are kept in memory.
 
 Each preview counts as accepted the first time you take a word or accept the whole change. Cached previews count toward acceptance. They add no provider requests and are excluded from mean preview time.
+
+**Token reports** and **Cost reports** show coverage. For example, `7/10` means the CLI supplied that measurement for seven of ten attempts. Cancelled or failed requests can still consume usage. A dash means the data is unavailable.
+
+Both CLIs can report input and output tokens. Claude can also report an estimated USD cost. Codex currently supplies no dollar figure. The report cannot tell you how much of a subscription remains or what you will be billed.
 
 ## What gets sent
 

@@ -158,7 +158,7 @@ local function connect(adapter, opts, cwd)
 		assert(vim.fn.chansend(id, vim.json.encode(message) .. "\n") > 0)
 	end
 	-- Resolve the live request but keep the process.
-	function w.finish(result, err, kind)
+	function w.finish(result, err, kind, report)
 		local turn = w.turn
 		if current ~= w or not turn or turn.input then
 			return
@@ -166,7 +166,7 @@ local function connect(adapter, opts, cwd)
 		w.turn = nil
 		stop_timer(turn.timer)
 		rest(w)
-		turn.done(result, err, kind)
+		turn.done(result, err, kind, report)
 	end
 	-- The connection itself is no longer trustworthy.
 	function w.fail(reason, kind)

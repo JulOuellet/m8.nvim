@@ -21,6 +21,12 @@ COMMANDS                                                     *m8-commands*
         including partial accepts. Cached previews add no requests and
         are excluded from mean preview time.
 
+        Report counts show how many attempts supplied token or cost
+        data. Missing values show as -. Cancelled requests may still
+        consume usage. Input includes cached tokens. Claude may report
+        an estimated USD cost. Codex supplies token counts only. This
+        view cannot determine charges or remaining subscription limits.
+
 :M8 setup                                                     *:M8-setup*
         Choose a provider. Offers login if authentication is unconfirmed.
         A missing CLI shows an installation link.
