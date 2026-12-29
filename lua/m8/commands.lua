@@ -1,6 +1,6 @@
 local api = vim.api
 local M = {}
-local actions = { "ask", "suggest", "provider", "auto", "status", "setup", "login" }
+local actions = { "ask", "suggest", "provider", "auto", "status", "usage", "setup", "login" }
 local function choices(action)
 	if action == "auto" then
 		return { "on", "off" }
@@ -47,6 +47,9 @@ local function command(args)
 		end
 		if action == "suggest" and not arg then
 			return suggest(m8)
+		end
+		if action == "usage" and not arg then
+			return require("m8.usage").open()
 		end
 		if action == "setup" and not arg then
 			return require("m8.health").choose()

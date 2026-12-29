@@ -14,6 +14,13 @@ COMMANDS                                                     *m8-commands*
 :M8 [status]                                                        *:M8*
         Print the current provider, automatic mode and latest outcome.
 
+:M8 usage                                                     *:M8-usage*
+        Show session totals by provider. Close with q or <Esc>. Counters
+        live in memory until Neovim exits. Opening this view sends no
+        requests. Each preview counts at most once toward acceptance,
+        including partial accepts. Cached previews add no requests and
+        are excluded from mean preview time.
+
 :M8 setup                                                     *:M8-setup*
         Choose a provider. Offers login if authentication is unconfirmed.
         A missing CLI shows an installation link.
