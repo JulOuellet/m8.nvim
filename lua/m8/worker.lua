@@ -102,12 +102,12 @@ local function dispatch(w)
 	end
 	local input = turn.input
 	turn.input = nil
-	if not pcall(w.ask, input) then
+	if not pcall(w.ask, input, turn.options) then
 		w.fail("Cannot write to worker", "spawn")
 	end
 end
 
--- Adapter methods: ask(input), receive(message), optional start() and abandon().
+-- Adapter methods: ask(input, options), receive(message), optional start() and abandon().
 -- send() writes a frame. delta() previews it. finish() resolves one turn.
 -- fail() retires the connection and fails any active turn.
 local function connect(adapter, opts, cwd)
@@ -158,7 +158,7 @@ local function connect(adapter, opts, cwd)
 		assert(vim.fn.chansend(id, vim.json.encode(message) .. "\n") > 0)
 	end
 	-- Resolve the live request but keep the process.
-	function w.finish(result, err, kind)
+	function w.finish(result, err, kind, report)
 		local turn = w.turn
 		if current ~= w or not turn or turn.input then
 			return
@@ -166,7 +166,7 @@ local function connect(adapter, opts, cwd)
 		w.turn = nil
 		stop_timer(turn.timer)
 		rest(w)
-		turn.done(result, err, kind)
+		turn.done(result, err, kind, report)
 	end
 	-- The connection itself is no longer trustworthy.
 	function w.fail(reason, kind)
@@ -241,7 +241,7 @@ function M.request(adapter, opts, cwd, input, timeout, done, preview)
 		return
 	end
 	stop_timer(w.idle)
-	local turn = { done = done, input = input, stream = preview and streamer(preview) }
+	local turn = { done = done, input = input, options = opts, stream = preview and streamer(preview) }
 	w.turn = turn
 	-- The original deadline and cancel handle follow an unsent turn across
 	-- a failed reset. Never retry a request after writing it to the CLI.

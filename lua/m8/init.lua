@@ -41,6 +41,7 @@ function M.auto(enable)
 	state.failures = 0
 end
 
+M.ask = completion.ask
 M.suggest = completion.suggest
 M.dismiss = completion.dismiss
 M.why = completion.why

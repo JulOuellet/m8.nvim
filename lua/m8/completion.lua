@@ -1,9 +1,11 @@
 local api = vim.api
 local cfg = require("m8.config")
 local context = require("m8.context")
+local edit = require("m8.edit")
 local providers = require("m8.providers")
 local state = require("m8.state")
 local ui = require("m8.ui")
+local usage = require("m8.usage")
 local M = {}
 local active, timer, scheduled
 local LIMITED_MS = 30000
@@ -23,6 +25,7 @@ function M.dismiss()
 	active = nil
 	if old then
 		if old.cancel then
+			old.stats.cancelled = old.stats.cancelled + 1
 			state.last = "Request cancelled before reply"
 			old.cancel()
 		end
@@ -57,8 +60,8 @@ local function warm()
 	end
 end
 
-local function show(pos, text, why)
-	active = { pos = pos, text = text, why = why or "", line = api.nvim_get_current_line() }
+local function show(pos, text, why, stats)
+	active = { pos = pos, stats = stats, text = text, why = why or "", line = api.nvim_get_current_line() }
 	ui.render(pos, text)
 end
 
@@ -84,7 +87,7 @@ local function failed(message, kind, manual)
 	ui.notice("Auto paused. See :M8 status", true)
 end
 
-local function request(manual)
+local function request(manual, instruction)
 	M.dismiss()
 	local pos = context.position()
 	local blocked = context.blocker(pos.buf, manual)
@@ -102,71 +105,118 @@ local function request(manual)
 		end
 		return
 	end
+	if instruction then
+		input.instruction = instruction
+		input.cursor_line = api.nvim_get_current_line()
+	end
 	local name = state.provider
+	local stats = usage.get(name)
 	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
 	-- Manual requests are explicit retries. Cache only automatic lookups.
 	if not manual then
 		for _, entry in ipairs(state.cache) do
 			if vim.deep_equal(entry.key, key) then
 				state.last = "Cached suggestion"
-				show(pos, entry.value.text, entry.value.why)
+				stats.cached = stats.cached + 1
+				stats.shown = stats.shown + 1
+				show(pos, entry.value.text, entry.value.why, stats)
 				return
 			end
 		end
 	end
-	local pending = { pos = pos }
+	local category = instruction and "ask" or manual and "manual" or "auto"
+	stats[category] = stats[category] + 1
+	local pending = { pos = pos, stats = stats }
 	active = pending
 	local started = now()
 	state.last_request = started
 	state.used = true
 	ui.waiting(pos, name)
-	local function finish(result, failure, kind)
+	local function finish(result, failure, kind, report)
 		if active ~= pending then
 			return
 		end
 		pending.cancel = nil
+		usage.report(stats, report)
 		M.dismiss()
 		if not context.current(pos) or not context.allowed(pos.buf) then
 			return
 		end
 		if failure then
+			stats.failed = stats.failed + 1
 			failed(failure, kind, manual)
 			return
 		end
 		state.failures = 0
-		if not result.text:find("%S") then
+		local hunks, reason
+		if instruction and result.replace and result.replace ~= "" then
+			hunks, reason = edit.resolve(pos, input, result.replace, result.text)
+			if not hunks then
+				stats.failed = stats.failed + 1
+				state.last = reason
+				ui.notice(reason, true)
+				return
+			end
+		elseif not result.text:find("%S") then
 			state.last = "No suggestion"
 			if manual then
 				ui.notice(state.last)
 			end
 			return
 		end
-		state.last = ("Last suggestion in %.0f ms"):format(now() - started)
-		if cfg.options.cache_size > 0 then
+		local elapsed = now() - started
+		stats.shown = stats.shown + 1
+		stats.elapsed = stats.elapsed + elapsed
+		state.last = ("Last %s in %.0f ms"):format(hunks and "edit" or "suggestion", elapsed)
+		if hunks then
+			active = { pos = pos, hunks = hunks, why = result.why or "", stats = stats }
+			ui.diff(pos, hunks)
+			return
+		end
+		if not instruction and cfg.options.cache_size > 0 then
 			table.insert(state.cache, 1, { key = key, value = result })
 			if #state.cache > cfg.options.cache_size then
 				table.remove(state.cache)
 			end
 		end
-		show(pos, result.text, result.why)
+		show(pos, result.text, result.why, stats)
 	end
 	local function preview(line)
 		if active == pending and context.current(pos) then
 			ui.render(pos, line)
 		end
 	end
-	pending.cancel = providers.request(name, cfg.options.models[name], input, cfg.options.timeout_ms, finish, preview)
+	-- Until Ask returns its target, a streamed fragment could belong anywhere.
+	pending.cancel = providers.request(
+		name,
+		cfg.options.models[name],
+		input,
+		cfg.options.timeout_ms,
+		finish,
+		not instruction and preview or nil
+	)
+end
+
+function M.ask()
+	local blocked = context.blocker(api.nvim_get_current_buf(), true)
+	if blocked then
+		return ui.notice(blocked, true)
+	end
+	M.dismiss()
+	require("m8.prompt").open(function(instruction)
+		request(true, instruction)
+	end)
 end
 
 function M.suggest()
 	request(true)
 end
 function M.waiting()
-	return active and not active.text
+	return active and not active.text and not active.hunks
 end
 
 local function visible()
-	return active and active.text and context.current(active.pos) and context.allowed(active.pos.buf)
+	return active and (active.text or active.hunks) and context.current(active.pos) and context.allowed(active.pos.buf)
 end
 
 function M.why()
@@ -179,7 +229,19 @@ local function apply(partial)
 	if not visible() then
 		return false
 	end
-	local pos, text, why = active.pos, active.text, active.why
+	if active.hunks then
+		if partial then
+			ui.notice("Accept the entire edit or dismiss it")
+			return false
+		end
+		local proposal = active
+		M.dismiss()
+		vim.go.undolevels = vim.go.undolevels
+		edit.apply(proposal.pos, proposal.hunks)
+		proposal.stats.accepted = proposal.stats.accepted + 1
+		return true
+	end
+	local pos, text, why, stats = active.pos, active.text, active.why, active.stats
 	local insert = partial and vim.fn.matchstr(text, [[^\_s*\(\k\+\|.\)]]) or text
 	if insert == "" then
 		return false
@@ -191,6 +253,10 @@ local function apply(partial)
 	api.nvim_buf_set_text(pos.buf, pos.row, pos.col, pos.row, pos.col, lines)
 	local col = #lines == 1 and pos.col + #insert or #lines[#lines]
 	api.nvim_win_set_cursor(pos.win, { pos.row + #lines, col })
+	-- Only the first accept counts, even across several word accepts.
+	if stats then
+		stats.accepted = stats.accepted + 1
+	end
 	local rest = text:sub(#insert + 1)
 	if rest:find("%S") then
 		show(context.position(), rest, why)
@@ -227,10 +293,10 @@ local function typed_through(pos)
 	if line:sub(1, prev.col) .. line:sub(pos.col + 1) ~= active.line or not vim.startswith(active.text, typed) then
 		return false
 	end
-	local rest, why = active.text:sub(#typed + 1), active.why
+	local rest, why, stats = active.text:sub(#typed + 1), active.why, active.stats
 	M.dismiss()
 	if rest:find("%S") then
-		show(pos, rest, why)
+		show(pos, rest, why, stats)
 	end
 	return true
 end

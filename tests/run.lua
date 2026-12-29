@@ -90,7 +90,7 @@ function case(name, run)
 	end
 end
 
-for _, suite in ipairs({ "editor", "setup", "providers", "codex" }) do
+for _, suite in ipairs({ "editor", "ask", "edit", "usage", "setup", "providers", "codex" }) do
 	dofile("tests/" .. suite .. ".lua")
 end
 print(("m8: %d cases, %d checks, %d failed"):format(total, checks, failed))

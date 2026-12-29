@@ -14,6 +14,19 @@ COMMANDS                                                     *m8-commands*
 :M8 [status]                                                        *:M8*
         Print the current provider, automatic mode and latest outcome.
 
+:M8 usage                                                     *:M8-usage*
+        Show session totals by provider. Close with q or <Esc>. Counters
+        live in memory until Neovim exits. Opening this view sends no
+        requests. Each preview counts at most once toward acceptance,
+        including partial accepts. Cached previews add no requests and
+        are excluded from mean preview time.
+
+        Report counts show how many attempts supplied token or cost
+        data. Missing values show as -. Cancelled requests may still
+        consume usage. Input includes cached tokens. Claude may report
+        an estimated USD cost. Codex supplies token counts only. This
+        view cannot determine charges or remaining subscription limits.
+
 :M8 setup                                                     *:M8-setup*
         Choose a provider. Offers login if authentication is unconfirmed.
         A missing CLI shows an installation link.
@@ -25,6 +38,22 @@ COMMANDS                                                     *m8-commands*
 :M8 provider {auto|codex|claude}                           *:M8-provider*
         Cancel and switch for this session. Auto checks the PATH, preferring
         codex over claude. A failed request never switches providers.
+
+:M8 ask                                                         *:M8-ask*
+        Open a floating prompt in Normal or Insert mode. Type a request
+        such as "Parse argv here" and press <CR>. The provider receives
+        your instruction and the usual nearby code. Press <Esc> or <C-c>
+        to cancel before sending. See |m8-privacy|.
+        Place the cursor on a line to change it and nearby lines. Ask
+        waits for the full response, then shows an inline diff. Removed
+        lines start with - and added lines start with +. The original
+        block must match the nearby code exactly and include the cursor
+        line. Ambiguous edits are discarded.
+
+        Pure insertions appear as ghost text at the cursor, after the
+        current character if you started in Normal mode. Press <M-l> to
+        accept or <M-]> to dismiss. Use <Esc>u to undo the whole edit.
+        Ask requests stay out of the automatic cache.
 
 :M8 suggest                                                 *:M8-suggest*
         Append after the cursor and request a suggestion. Also works via
@@ -58,6 +87,7 @@ setup() to customize defaults or when loading the module directly. >
                 or path:find("/private/", 1, true) ~= nil
         end,
         keymaps = {
+            ask = "<M-a>",
             suggest = "<M-s>",
             accept = "<M-l>",
             accept_word = "<M-w>",
@@ -92,9 +122,10 @@ mapping to false. Existing global mappings take priority. Check
 :checkhealth m8 for skipped mappings. Custom shortcuts can use |<Plug>|. >
     vim.keymap.set("i", "<C-l>", "<Plug>(m8-accept)")
 <
+<M-a>  *<Plug>(m8-ask)*           Ask for code in Normal or Insert mode.
 <M-s>  *<Plug>(m8-suggest)*       Request a suggestion.
-<M-l>  *<Plug>(m8-accept)*        Insert the remaining suggestion.
-<M-w>  *<Plug>(m8-accept-word)*   Insert one word or punctuation mark.
+<M-l>  *<Plug>(m8-accept)*        Accept the edit or ghost text.
+<M-w>  *<Plug>(m8-accept-word)*   Take a word of ghost text.
 <M-?>  *<Plug>(m8-why)*           Show a short explanation.
 <M-]>  *<Plug>(m8-dismiss)*       Cancel or dismiss.
 
@@ -106,6 +137,8 @@ LUA API                                                           *m8-api*
 
 require("m8").setup(opts)                               *m8.setup()*
         Validate options and reset the current session and mappings.
+require("m8").ask()                                     *m8.ask()*
+        Open the floating prompt. See |:M8-ask|.
 require("m8").suggest()                                 *m8.suggest()*
         Request at the current Insert-mode cursor.
 require("m8").accept()                                  *m8.accept()*

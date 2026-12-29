@@ -24,12 +24,26 @@ The example opens a Lua function in Insert mode. Press **Alt-s** to request your
 
 To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After a 350 ms pause, m8 requests a suggestion, with at least one second between requests. Text may appear while the provider label is visible. Wait for that label to disappear before accepting. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
 
-| Insert mode | Action | Mapping target |
+## Ask for a change
+
+Put the cursor on a line you want to change and press **Alt-a** in Normal or Insert mode, or run `:M8 ask`. For example, place the cursor anywhere on `puts(argv[1]);` inside C's `main` and ask “Loop over all arguments and print each on its own line.”
+
+Press **Enter** to send the request, cursor line and nearby code to your provider. Escape cancels the prompt. Ask waits for the full reply before showing the preview.
+
+- **Edits** appear as an inline diff. Lines marked `-` will be removed and lines marked `+` will be added. The original block must match the supplied code exactly and include the cursor line. Ambiguous matches are discarded.
+- **Insertions** appear as ghost text at the cursor, after the current character if you started in Normal mode.
+
+Press **Alt-l** to accept or **Alt-]** to dismiss. You can undo the entire edit with **Esc** then **u**. Each request is independent. Set `keymaps = { ask = false }` to disable the shortcut or supply a different key.
+
+## Shortcuts
+
+| Key | Action | Mapping target |
 |---|---|---|
+| Alt-a | Ask for code (Normal or Insert mode) | `<Plug>(m8-ask)` |
 | Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
 | Alt-? | Explain the suggestion in a floating window | `<Plug>(m8-why)` |
-| Alt-w | Accept one word or punctuation mark | `<Plug>(m8-accept-word)` |
-| Alt-l | Accept the remaining text | `<Plug>(m8-accept)` |
+| Alt-w | Accept one word of ghost text or a punctuation mark | `<Plug>(m8-accept-word)` |
+| Alt-l | Accept the edit or remaining ghost text | `<Plug>(m8-accept)` |
 | Alt-] | Cancel or dismiss | `<Plug>(m8-dismiss)` |
 
 Typing a matching prefix shortens the preview. Moving away or typing something else dismisses it. Each accepted edit starts a new undo block.
@@ -60,11 +74,22 @@ If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work 
 | `:M8 login [codex\|claude]` | Open the official CLI login in a terminal split |
 | `:M8 provider codex`, `:M8 provider claude`, `:M8 provider auto` | Select a provider for this session |
 | `:M8` or `:M8 status` | Show the active provider, automatic mode and last result |
+| `:M8 usage` | Compare session activity, tokens and available cost estimates by provider |
 | `:M8 suggest` | Request after the cursor from Normal mode |
 | `:M8 auto on`, `:M8 auto off` | Enable or disable requests after typing pauses in named buffers |
 | `:help m8` | Read the manual |
 
 Auto selection prefers an installed Codex CLI, followed by Claude. It checks executables locally. Use `:checkhealth m8` to verify authentication. An explicit choice stays fixed, even if a request fails. With neither CLI available, Neovim starts normally and `:M8 setup` shows installation guidance.
+
+## Session usage
+
+Run `:M8 usage` to compare Codex and Claude in the current Neovim session. Press **q** or **Esc** to close. Opening the report makes no provider requests. Only aggregate counters are kept in memory.
+
+Each preview counts as accepted the first time you take a word or accept the whole change. Cached previews count toward acceptance. They add no provider requests and are excluded from mean preview time.
+
+**Token reports** and **Cost reports** show coverage. For example, `7/10` means the CLI supplied that measurement for seven of ten attempts. Cancelled or failed requests can still consume usage. A dash means the data is unavailable.
+
+Both CLIs can report input and output tokens. Claude can also report an estimated USD cost. Codex currently supplies no dollar figure. The report cannot tell you how much of a subscription remains or what you will be billed.
 
 ## What gets sent
 
@@ -74,7 +99,7 @@ Only request suggestions on material you can share with the selected provider. U
 
 Requests run from a private temporary directory. The default models are `gpt-6-luna` and `haiku`, with low effort. Set individual entries in `models` and `effort` to `false` to use CLI defaults.
 
-With the default `persistent = true`, m8 previews streamed text. Only a complete, validated response can be accepted. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text.
+With the default `persistent = true`, m8 previews ordinary completions as they stream. Only a complete, validated response can be accepted. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text.
 
 - Codex prepares a separate ephemeral thread without tools for each suggestion. Its app server can read your Codex configuration.
 - Claude runs in restricted mode with tools disabled. The worker enables slash commands to send `/clear` after each completed or interrupted request. Source text is wrapped in JSON. If Claude cannot confirm the reset, m8 replaces the process before sending more code. Leaving the buffer stops Claude.

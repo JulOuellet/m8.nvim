@@ -9,7 +9,14 @@ local function emit(msg)
 end
 local function reply(id, text)
 	emit({ type = "stream_event", event = { delta = { text = '{"text":"hel' } } })
-	emit({ type = "result", subtype = "success", user_message_uuid = id, result = vim.json.encode({ text = text }) })
+	emit({
+		type = "result",
+		subtype = "success",
+		user_message_uuid = id,
+		result = vim.json.encode({ text = text }),
+		usage = { input_tokens = 17, output_tokens = 2 },
+		total_cost_usd = 0.007,
+	})
 end
 local pid = tostring(vim.fn.getpid())
 local active, mode

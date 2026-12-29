@@ -11,7 +11,7 @@
 ---@field exclude? fun(buf:integer, path:string):boolean Additional exclusions.
 ---@field keymaps? table<string,string|false>|false
 local M = {}
-M.keys = { suggest = "<M-s>", accept = "<M-l>", accept_word = "<M-w>", why = "<M-?>", dismiss = "<M-]>" }
+M.keys = { ask = "<M-a>", suggest = "<M-s>", accept = "<M-l>", accept_word = "<M-w>", why = "<M-?>", dismiss = "<M-]>" }
 
 local defaults = {
 	provider = "auto",
