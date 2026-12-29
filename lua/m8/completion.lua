@@ -84,7 +84,7 @@ local function failed(message, kind, manual)
 	ui.notice("Auto paused. See :M8 status", true)
 end
 
-local function request(manual)
+local function request(manual, instruction)
 	M.dismiss()
 	local pos = context.position()
 	local blocked = context.blocker(pos.buf, manual)
@@ -102,6 +102,7 @@ local function request(manual)
 		end
 		return
 	end
+	input.instruction = instruction
 	local name = state.provider
 	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
 	-- Manual requests are explicit retries. Cache only automatic lookups.
@@ -142,7 +143,7 @@ local function request(manual)
 			return
 		end
 		state.last = ("Last suggestion in %.0f ms"):format(now() - started)
-		if cfg.options.cache_size > 0 then
+		if not instruction and cfg.options.cache_size > 0 then
 			table.insert(state.cache, 1, { key = key, value = result })
 			if #state.cache > cfg.options.cache_size then
 				table.remove(state.cache)
@@ -156,6 +157,17 @@ local function request(manual)
 		end
 	end
 	pending.cancel = providers.request(name, cfg.options.models[name], input, cfg.options.timeout_ms, finish, preview)
+end
+
+function M.ask()
+	local blocked = context.blocker(api.nvim_get_current_buf(), true)
+	if blocked then
+		return ui.notice(blocked, true)
+	end
+	M.dismiss()
+	require("m8.prompt").open(function(instruction)
+		request(true, instruction)
+	end)
 end
 
 function M.suggest()

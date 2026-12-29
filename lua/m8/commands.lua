@@ -1,6 +1,6 @@
 local api = vim.api
 local M = {}
-local actions = { "suggest", "provider", "auto", "status", "setup", "login" }
+local actions = { "ask", "suggest", "provider", "auto", "status", "setup", "login" }
 local function choices(action)
 	if action == "auto" then
 		return { "on", "off" }
@@ -42,6 +42,9 @@ local function command(args)
 	local m8 = require("m8")
 	local action, arg = unpack(args.fargs)
 	if #args.fargs <= 2 then
+		if action == "ask" and not arg then
+			return m8.ask()
+		end
 		if action == "suggest" and not arg then
 			return suggest(m8)
 		end

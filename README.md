@@ -24,8 +24,19 @@ The example opens a Lua function in Insert mode. Press **Alt-s** to request your
 
 To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After a 350 ms pause, m8 requests a suggestion, with at least one second between requests. Text may appear while the provider label is visible. Wait for that label to disappear before accepting. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
 
-| Insert mode | Action | Mapping target |
+## Ask for code at the cursor
+
+Press **Alt-a** in Normal or Insert mode, or run `:M8 ask`. In the floating prompt, describe the insertion you want. For example, inside C's `main` function, try “Parse the arguments here and handle `--help`.”
+
+Press **Enter** to send your instruction and nearby code to the selected provider. The preview appears at the insertion point, or after the current character if you started in Normal mode. Press **Alt-l** to accept or **Alt-]** to dismiss. Escape cancels the prompt without sending it.
+
+Each request is independent. Ask produces an insertion and leaves existing text in place. Set `keymaps = { ask = false }` to disable the shortcut or supply a different key.
+
+## Shortcuts
+
+| Key | Action | Mapping target |
 |---|---|---|
+| Alt-a | Ask for code (Normal or Insert mode) | `<Plug>(m8-ask)` |
 | Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
 | Alt-? | Explain the suggestion in a floating window | `<Plug>(m8-why)` |
 | Alt-w | Accept one word or punctuation mark | `<Plug>(m8-accept-word)` |
