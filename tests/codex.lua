@@ -1,7 +1,7 @@
 -- Drive the adapter directly so replies can arrive in any order.
 local function session()
 	local adapter = dofile("lua/m8/providers/codex.lua")
-	local w = adapter.worker({ prompt = "instructions", schema = "{}" })
+	local w = adapter.worker({ prompt = "instructions", schema = { required = { "text", "why" } } })
 	local sent, results = {}, {}
 	w.send = function(msg)
 		sent[msg.method] = msg
@@ -112,4 +112,17 @@ case("Codex thread creation errors belong to the waiting request", function()
 	w.thread("new")
 	w.complete("new")
 	eq(results, { "one", "new" })
+end)
+
+case("Codex switches schemas on a warmed worker for Ask and back", function()
+	local w, sent = session()
+	eq(sent["turn/start"].params.outputSchema.required, { "text", "why" })
+	w.complete("one")
+	w.ask("edit", { schema = { required = { "text", "why", "replace" } } })
+	w.thread("two")
+	eq(sent["turn/start"].params.outputSchema.required, { "text", "why", "replace" })
+	w.complete("two")
+	w.thread("three")
+	w.ask("complete")
+	eq(sent["turn/start"].params.outputSchema.required, { "text", "why" })
 end)

@@ -112,7 +112,7 @@ local function prepare(adapter, model)
 		model = model,
 		effort = effort,
 		prompt = prompt,
-		schema = vim.json.encode(schema),
+		schema = schema,
 		schema_path = cwd .. "/schema.json",
 	}
 	return opts, cwd
