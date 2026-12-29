@@ -1,6 +1,7 @@
 local api = vim.api
 local cfg = require("m8.config")
 local context = require("m8.context")
+local edit = require("m8.edit")
 local providers = require("m8.providers")
 local state = require("m8.state")
 local ui = require("m8.ui")
@@ -102,7 +103,10 @@ local function request(manual, instruction)
 		end
 		return
 	end
-	input.instruction = instruction
+	if instruction then
+		input.instruction = instruction
+		input.cursor_line = api.nvim_get_current_line()
+	end
 	local name = state.provider
 	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
 	-- Manual requests are explicit retries. Cache only automatic lookups.
@@ -135,6 +139,18 @@ local function request(manual, instruction)
 			return
 		end
 		state.failures = 0
+		if instruction and result.replace and result.replace ~= "" then
+			local hunks, reason = edit.resolve(pos, input, result.replace, result.text)
+			if not hunks then
+				state.last = reason
+				ui.notice(reason, true)
+				return
+			end
+			active = { pos = pos, hunks = hunks, why = result.why or "" }
+			state.last = ("Last edit in %.0f ms"):format(now() - started)
+			ui.diff(pos, hunks)
+			return
+		end
 		if not result.text:find("%S") then
 			state.last = "No suggestion"
 			if manual then
@@ -156,7 +172,15 @@ local function request(manual, instruction)
 			ui.render(pos, line)
 		end
 	end
-	pending.cancel = providers.request(name, cfg.options.models[name], input, cfg.options.timeout_ms, finish, preview)
+	-- Until Ask returns its target, a streamed fragment could belong anywhere.
+	pending.cancel = providers.request(
+		name,
+		cfg.options.models[name],
+		input,
+		cfg.options.timeout_ms,
+		finish,
+		not instruction and preview or nil
+	)
 end
 
 function M.ask()
@@ -174,11 +198,11 @@ function M.suggest()
 	request(true)
 end
 function M.waiting()
-	return active and not active.text
+	return active and not active.text and not active.hunks
 end
 
 local function visible()
-	return active and active.text and context.current(active.pos) and context.allowed(active.pos.buf)
+	return active and (active.text or active.hunks) and context.current(active.pos) and context.allowed(active.pos.buf)
 end
 
 function M.why()
@@ -190,6 +214,17 @@ end
 local function apply(partial)
 	if not visible() then
 		return false
+	end
+	if active.hunks then
+		if partial then
+			ui.notice("Accept the entire edit or dismiss it")
+			return false
+		end
+		local proposal = active
+		M.dismiss()
+		vim.go.undolevels = vim.go.undolevels
+		edit.apply(proposal.pos, proposal.hunks)
+		return true
 	end
 	local pos, text, why = active.pos, active.text, active.why
 	local insert = partial and vim.fn.matchstr(text, [[^\_s*\(\k\+\|.\)]]) or text

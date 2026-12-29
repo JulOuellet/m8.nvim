@@ -21,6 +21,7 @@ case("ask previews an insertion in C without populating the autocomplete cache",
 		prefix = "int main(int argc, char **argv) {\n    ",
 		suffix = "\n}",
 		instruction = "Can we parse the arguments here?",
+		cursor_line = "    ",
 	})
 	lua([[respond("for (int i = 1; i < argc; ++i) {\n        puts(argv[i]);\n    }","Print each argument")]])
 	eq(lua("return line()"), "    ")

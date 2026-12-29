@@ -82,6 +82,31 @@ local function expand_tabs(line, start)
 	return table.concat(pieces)
 end
 
+-- Keep removed lines in the buffer and draw the proposed additions below.
+function M.diff(pos, hunks)
+	local count = api.nvim_buf_line_count(pos.buf)
+	for _, h in ipairs(hunks) do
+		for row = h.first, h.last - 1 do
+			api.nvim_buf_set_extmark(pos.buf, ns, row, 0, {
+				line_hl_group = "DiffDelete",
+				virt_text = { { "- ", "DiffDelete" } },
+				virt_text_pos = "inline",
+			})
+		end
+		if #h.lines > 0 then
+			local added = {}
+			for i, line in ipairs(h.lines) do
+				added[i] = { { "+ " .. line, "DiffAdd" } }
+			end
+			local above = h.first == h.last and h.first < count
+			api.nvim_buf_set_extmark(pos.buf, ns, above and h.first or h.last - 1, 0, {
+				virt_lines = added,
+				virt_lines_above = above,
+			})
+		end
+	end
+end
+
 function M.render(pos, text)
 	hide_float()
 	local line = api.nvim_get_current_line()
