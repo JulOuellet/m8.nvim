@@ -54,8 +54,8 @@ printf '%s\n' "$last" > "$PATH/input"
 ]]
 case("actual subprocess argv, stdin, schema, models and structured output", function()
 	install("codex", record .. [[echo '{"text":"reply"}']])
-	install("claude", record .. [[echo '{"type":"result","structured_output":{"text":"猫"}}']])
-	lua([[M.setup({models={codex="demo"},effort={codex="medium"}})]])
+	install("claude", record .. [[printf '%s\n' '{"type":"result","result":"```json\n{\"text\":\"猫\"}\n```"}']])
+	lua([[M.setup({persistent=false,models={codex="demo"},effort={codex="medium"}})]])
 	keys("ireturn <M-s>")
 	wait_for("mark()=='reply'")
 	local args = lua([[return vim.fn.readfile(D.."/argv")]])
@@ -72,7 +72,13 @@ case("actual subprocess argv, stdin, schema, models and structured output", func
 	lua([[M.provider("claude");M.suggest()]])
 	wait_for("mark()=='猫'")
 	local ca = lua([[return vim.fn.readfile(D.."/argv")]])
-	for _, flag in ipairs({ "haiku", "--restricted", "--json-schema", "--no-session-persistence" }) do
+	for _, flag in ipairs({
+		"haiku",
+		"--restricted",
+		"--system-prompt",
+		"--no-session-persistence",
+		"--disable-slash-commands",
+	}) do
 		eq(vim.tbl_contains(ca, flag), true)
 	end
 	eq(vim.tbl_contains(ca, "--bare"), false)
@@ -85,6 +91,7 @@ local function process(script, ms)
 	install("codex", script)
 	lua(
 		[[
+		M.setup({provider="codex",persistent=false})
 		start=vim.uv.hrtime()
 		count=0
 		cancel=P.request("codex",nil,{},...,function(_,reason,kind)
@@ -143,42 +150,64 @@ case("explicit cancellation resolves once", function()
 	eq(lua("return {failure,count}"), { "cancelled", 1 })
 end)
 
-local codex = [[
+-- Stand-ins hold the reply to any source containing "slow" until interrupted,
+-- then emit it late, so that a leaked stale reply would be visible.
+local codex = [=[
 echo $$ >> "$PATH/workers"
+reply() {
+	echo "{\"method\":\"item/agentMessage/delta\",\"params\":{\"threadId\":\"$1\",\"delta\":\"{\\\"text\\\":\\\"hel\"}}"
+	echo "{\"method\":\"item/completed\",\"params\":{\"threadId\":\"$1\",\"item\":{\"type\":\"agentMessage\",\"text\":\"{\\\"text\\\":\\\"$2\\\"}\"}}}"
+	echo "{\"method\":\"turn/completed\",\"params\":{\"threadId\":\"$1\",\"turn\":{\"status\":\"completed\"}}}"
+}
 while IFS= read -r msg; do
+	id=${msg#*\"id\":}; id=${id%%[,\}]*}
+	th=${msg#*\"threadId\":\"}; th=${th%%\"*}
 	case "$msg" in
-	*'"method":"initialize"'*) echo '{"id":1,"result":{}}' ;;
-	*thread/start*) id=${id:-2}; echo "{\"id\":$id,\"result\":{\"thread\":{\"id\":\"test\"}}}";id=$((id+3)) ;;
+	*'"method":"initialize"'*) echo "{\"id\":$id,\"result\":{}}" ;;
+	*thread/start*) n=$((n+1)); echo "{\"id\":$id,\"result\":{\"thread\":{\"id\":\"t$n\"}}}" ;;
 	*turn/start*)
-		echo '{"method":"item/agentMessage/delta","params":{"threadId":"test","delta":"{\"text\":\"hel"}}'
-		echo '{"method":"item/completed","params":{"threadId":"test","item":{"type":"agentMessage","text":"{\"text\":\"hello\"}"}}}'
-		echo '{"method":"turn/completed","params":{"threadId":"test","turn":{"status":"completed"}}}' ;;
+		echo "{\"id\":$id,\"result\":{\"turn\":{\"id\":\"u\"}}}"
+		case "$msg" in
+		*slow*) ;;
+		*limited*) echo "{\"method\":\"error\",\"params\":{\"threadId\":\"$th\",\"willRetry\":true,\"error\":{\"codexErrorInfo\":{\"responseStreamDisconnected\":{\"httpStatusCode\":429}}}}}" ;;
+		*) reply "$th" hello ;;
+		esac ;;
+	*turn/interrupt*) echo "{\"id\":$id,\"result\":{}}"; reply "$th" stale ;;
 	esac
 done
-]]
-local claude = [[
-echo $$ >> "$PATH/workers"
-while IFS= read -r msg; do
-	echo '{"type":"stream_event","event":{"delta":{"partial_json":"{\"text\":\"hel"}}}'
-	echo '{"type":"result","structured_output":{"text":"hello"}}'
-done
-]]
+]=]
+
+local claude = [=[
+printf '%s\n' "$@" > "$PATH/argv"
+exec "$M8_NVIM" --clean --headless -i NONE -n -l "$M8_FIXTURE"
+]=]
+
+local function worker(name)
+	install(name, name == "codex" and codex or claude)
+	lua(
+		[[
+		M.setup({provider=...,persistent=true})
+		vim.env.M8_NVIM=vim.v.progpath
+		vim.env.M8_FIXTURE=vim.fn.getcwd().."/tests/fixtures/claude.lua"
+		function lines(name)
+			local path=D.."/"..name
+			return vim.fn.filereadable(path)==1 and #vim.fn.readfile(path) or 0
+		end
+		events={}
+		function ask(prefix,timeout,after)
+			return P.request(require("m8.state").provider,nil,{prefix=prefix or ""},timeout or 4000,function(res,err,kind)
+				table.insert(events,res and res.text or kind or err)
+				if after then after() end
+			end,function(text) table.insert(events,text) end)
+		end
+	]],
+		name
+	)
+end
 for _, name in ipairs({ "codex", "claude" }) do
-	case(name .. " persistent session streams partials, reuses the process and retires it", function()
-		install(name, name == "codex" and codex or claude)
-		lua(
-			[[
-			M.setup({provider=...,persistent=true})
-			events={}
-			function ask()
-				P.request(require("m8.state").provider,nil,{},1000,function(res,err)
-					table.insert(events,res and res.text or err)
-				end,function(text) table.insert(events,text) end)
-			end
-			ask()
-		]],
-			name
-		)
+	case(name .. " worker streams partials, is reused and stops on setup", function()
+		worker(name)
+		lua("ask()")
 		wait_for("#events>=2")
 		lua("ask()")
 		wait_for("#events>=4")
@@ -186,6 +215,32 @@ for _, name in ipairs({ "codex", "claude" }) do
 		eq(lua([[return #vim.fn.readfile(D.."/workers")]]), 1)
 		lua("M.setup()")
 		wait_for([[not vim.uv.kill(tonumber(vim.fn.readfile(D.."/workers")[1]),0)]])
+	end)
+
+	case(name .. " worker survives cancellation without leaking the stale reply", function()
+		worker(name)
+		lua([[ask("slow")();ask("slow")()]])
+		lua([[cancel=ask("slow")]])
+		if name == "claude" then
+			wait_for('lines("requests")>=2')
+		else
+			lua("vim.wait(80)")
+		end
+		lua("cancel();cancel();ask()")
+		wait_for("#events>=2")
+		lua("vim.wait(80)")
+		eq(lua("return events"), { "hel", "hello" })
+		eq(lua([[return #vim.fn.readfile(D.."/workers")]]), 1)
+	end)
+
+	case(name .. " worker reports a rate limit at once and stays usable", function()
+		worker(name)
+		lua([[ask("limited")]])
+		wait_for("#events==1")
+		lua("ask()")
+		wait_for("#events>=3")
+		eq(lua("return events"), { "limited", "hel", "hello" })
+		eq(lua([[return #vim.fn.readfile(D.."/workers")]]), 1)
 	end)
 end
 
@@ -204,11 +259,11 @@ for _, name in ipairs({ "codex", "claude" }) do
 		install(
 			name,
 			[=[
-            echo $$ >> "$PATH/workers"
-            while IFS= read -r msg; do
-                printf '%s\n' "$msg" >> "$PATH/input"
-            done
-        ]=]
+			echo $$ >> "$PATH/workers"
+			while IFS= read -r msg; do
+				printf '%s\n' "$msg" >> "$PATH/input"
+			done
+		]=]
 		)
 		lua([[M.setup({provider=...,persistent=true});A.nvim_buf_set_name(0,D.."/example.lua")]], name)
 		keys("i<Esc>")
@@ -233,3 +288,62 @@ for _, name in ipairs({ "codex", "claude" }) do
 		)
 	end)
 end
+
+case("Claude resets a warm process between every suggestion", function()
+	worker("claude")
+	for i = 1, 21 do
+		lua("ask()")
+		wait_for("#events>=" .. 2 * i)
+	end
+	wait_for('lines("resets")==21')
+	eq(lua('return lines("workers")'), 1)
+	local args = lua('return vim.fn.readfile(D.."/argv")')
+	for _, flag in ipairs({ "--restricted", "--strict-mcp-config", "--no-session-persistence", "--system-prompt" }) do
+		eq(vim.tbl_contains(args, flag), true)
+	end
+	eq(args[vim.fn.index(args, "--tools") + 2], "")
+	eq(vim.tbl_contains(args, "--disable-slash-commands"), false)
+end)
+
+for _, mode in ipairs({ "unconfirmed", "mismatch", "failed", "exit", "noack" }) do
+	case("Claude replaces an unsafe session before the next input: " .. mode, function()
+		worker("claude")
+		lua(
+			[[
+			local mode=...
+			if mode=="noack" then
+				ask(mode)()
+				ask("second")
+			else
+				ask(mode,nil,function() ask("second") end)
+			end
+		]],
+			mode
+		)
+		local expected = mode == "noack" and 2 or 4
+		wait_for("#events>=" .. expected)
+		eq(lua('return lines("workers")'), 2)
+		eq(lua('return lines("requests")'), 2)
+		eq(lua("return events[#events]"), "hello")
+	end)
+end
+
+case("Claude retains the cancel handle after replacing a worker", function()
+	worker("claude")
+	lua([[ask("unconfirmed",nil,function() cancel=ask("slow") end)]])
+	wait_for('lines("requests")==2')
+	lua([[cancel();ask("final")]])
+	wait_for("#events==4")
+	eq(lua("return events"), { "hel", "hello", "hel", "hello" })
+	eq(lua('return lines("workers")'), 2)
+end)
+
+case("Claude cancels queued source and respects its original deadline", function()
+	worker("claude")
+	lua([[ask("hang")]])
+	wait_for('lines("resets")==1')
+	lua([[ask("discard")();ask("expired",60)]])
+	wait_for("#events==3")
+	eq(lua("return events"), { "hel", "hello", "timeout" })
+	eq(lua('return lines("requests")'), 1)
+end)

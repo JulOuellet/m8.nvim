@@ -31,6 +31,7 @@ function M.provider(name)
 	completion.reset()
 	state.provider = providers.resolve(name)
 	state.last, state.last_request, state.failures = nil, nil, 0
+	state.resume_at = nil
 	return true
 end
 

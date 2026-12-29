@@ -18,11 +18,11 @@ local defaults = {
 	models = {},
 	effort = {},
 	auto = false,
-	debounce_ms = 750,
-	min_interval_ms = 1500,
+	debounce_ms = 350,
+	min_interval_ms = 1000,
 	timeout_ms = 30000,
 	cache_size = 8,
-	persistent = false,
+	persistent = true,
 	keymaps = M.keys,
 	exclude = function()
 		return false

@@ -7,6 +7,7 @@ function M.reset(options)
 	M.last = nil
 	M.last_request = nil
 	M.used = false
+	M.resume_at = nil
 	M.cache = {}
 end
 M.reset(require("m8.config").options)

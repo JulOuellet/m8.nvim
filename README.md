@@ -6,7 +6,7 @@ An inline pair programmer for Neovim. Preview a change, read why it was suggeste
 
 **Experimental.** Suggestions can take several seconds. The Lua API and defaults may change as the plugin evolves.
 
-m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests and persistent sessions are opt-in.
+m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests are opt-in. By default, m8 reuses a local CLI process and starts each suggestion with fresh conversation context.
 
 ## Try it locally
 
@@ -22,7 +22,7 @@ nvim --clean -c 'luafile examples/try.lua'
 
 The example opens a Lua function in Insert mode. Press **Alt-s** to request your first suggestion. Opening the example alone sends no code. If you need to sign in, press Escape and run `:M8 setup`.
 
-To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After 750 ms the provider name appears at the end of the line. The reply may take several seconds. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
+To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After a 350 ms pause, m8 requests a suggestion, with at least one second between requests. Text may appear while the provider label is visible. Wait for that label to disappear before accepting. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
 
 | Insert mode | Action | Mapping target |
 |---|---|---|
@@ -72,9 +72,16 @@ A request includes the filetype, the cursor line, up to 40 preceding lines and u
 
 Only request suggestions on material you can share with the selected provider. Use `:let b:m8_disable = v:true` or an `exclude` callback for additional exclusions. Requests may consume plan usage or incur charges, including when cancelled. Review your CLI login and billing settings.
 
-One-shot requests run from a private temporary directory using ephemeral read-only Codex or restricted Claude with built-in tools disabled. The default models are `gpt-5.6-luna` and `haiku`, with low effort. Set individual entries in `models` and `effort` to `false` to use CLI defaults.
+Requests run from a private temporary directory. The default models are `gpt-6-luna` and `haiku`, with low effort. Set individual entries in `models` and `effort` to `false` to use CLI defaults.
 
-The experimental `persistent = true` option reuses a local worker and previews streamed text. Codex starts an ephemeral thread for each suggestion. Its app server can read your Codex configuration. Claude keeps the conversation for that buffer until the worker closes. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text. Leaving the buffer stops Claude. Changing providers, cancelling an active request or idling for five minutes ends the worker. Only a complete, validated response can be accepted.
+With the default `persistent = true`, m8 previews streamed text. Only a complete, validated response can be accepted. After the first request, or with auto mode enabled, entering Insert mode can start the CLI without sending buffer text.
+
+- Codex prepares a separate ephemeral thread without tools for each suggestion. Its app server can read your Codex configuration.
+- Claude runs in restricted mode with tools disabled. The worker enables slash commands to send `/clear` after each completed or interrupted request. Source text is wrapped in JSON. If Claude cannot confirm the reset, m8 replaces the process before sending more code. Leaving the buffer stops Claude.
+
+Changing providers or idling for five minutes ends the worker. When a worker detects a rate limit, automatic requests pause for 30 seconds.
+
+Set `persistent = false` to start a new CLI per request. Codex then uses ephemeral read-only mode and ignores user configuration. Claude keeps its tools disabled and also disables slash commands.
 
 ## Development
 

@@ -55,13 +55,14 @@ function M.clear(buf)
 	end
 end
 
+-- Keep the pending label alongside streamed text until the final reply.
 function M.waiting(pos, provider)
 	api.nvim_buf_set_extmark(
 		pos.buf,
 		ns,
 		pos.row,
 		pos.col,
-		{ id = 1, virt_text = { { "  m8 · " .. provider .. "…", "Comment" } }, virt_text_pos = "eol" }
+		{ id = 2, virt_text = { { "  m8 · " .. provider .. "…", "Comment" } }, virt_text_pos = "eol" }
 	)
 end
 
