@@ -7,6 +7,8 @@ local actions = {
 	"chat",
 	"context",
 	"new",
+	"compact",
+	"notes",
 	"suggest",
 	"provider",
 	"auto",
@@ -64,6 +66,9 @@ local function command(args)
 			elseif action == "context" then
 				m8.dismiss()
 				return require("m8.chat").inspect()
+			elseif action == "notes" or action == "compact" then
+				m8.dismiss()
+				return require("m8.notes").open(action == "compact")
 			elseif action == "new" then
 				m8.dismiss()
 				if require("m8.chat").source() then

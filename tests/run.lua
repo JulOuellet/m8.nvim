@@ -45,6 +45,7 @@ function case(name, run)
 			vim.env.M8_SLEEP=vim.fn.exepath("sleep")
 			vim.env.PATH=D
 			vim.env.M8_TESTDIR=D
+			vim.env.XDG_STATE_HOME=D.."/state"
 			vim.opt.rtp:prepend(vim.fn.getcwd())
 			vim.cmd("runtime plugin/m8.lua")
 			A=vim.api

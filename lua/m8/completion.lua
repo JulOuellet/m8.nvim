@@ -39,6 +39,9 @@ function M.dismiss()
 end
 
 function M.reset()
+	if package.loaded["m8.notes"] then
+		require("m8.notes").close()
+	end
 	M.dismiss()
 	if timer and not timer:is_closing() then
 		timer:close()
