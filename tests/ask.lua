@@ -18,6 +18,8 @@ case("ask previews an insertion in C without populating the autocomplete cache",
 	wait_for("#R==1")
 	eq(lua("return R[1].ctx"), {
 		language = "c",
+		mode = "ask",
+		file = "example.lua",
 		prefix = "int main(int argc, char **argv) {\n    ",
 		suffix = "\n}",
 		instruction = "Can we parse the arguments here?",

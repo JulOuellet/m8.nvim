@@ -3,7 +3,7 @@ local context = require("m8.context")
 local ui = require("m8.ui")
 local M = {}
 
-function M.open(submit)
+function M.open(submit, kind)
 	local pos = context.position()
 	local insert = context.insert()
 	local buf = api.nvim_create_buf(false, true)
@@ -13,14 +13,15 @@ function M.open(submit)
 	vim.b[buf].m8_disable = true
 	local win = api.nvim_open_win(buf, true, {
 		relative = "cursor",
+		noautocmd = true,
 		row = 1,
 		col = 0,
 		width = math.max(1, math.min(64, vim.o.columns - 4)),
 		height = 2,
 		style = "minimal",
 		border = "rounded",
-		title = " Ask m8 · " .. (require("m8.state").route("ask")) .. " ",
-		footer = " Enter to suggest · Esc to cancel ",
+		title = " m8 · " .. kind .. " · " .. (require("m8.state").route(kind)) .. " ",
+		footer = " Enter to send · Esc to cancel ",
 		footer_pos = "right",
 	})
 	vim.wo[win].wrap = true

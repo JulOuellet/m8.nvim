@@ -6,6 +6,7 @@ local providers = require("m8.providers")
 local state = require("m8.state")
 local ui = require("m8.ui")
 local usage = require("m8.usage")
+local history = require("m8.history")
 local M = {}
 local active, timer, scheduled
 local LIMITED_MS = 30000
@@ -24,6 +25,10 @@ function M.dismiss()
 	local old = active
 	active = nil
 	if old then
+		if old.turn then
+			old.turn.outcome = old.turn.outcome or "dismissed"
+			history.record(old.project, old.turn)
+		end
 		if old.cancel then
 			old.stats.cancelled = old.stats.cancelled + 1
 			state.last = "Request cancelled before reply"
@@ -87,7 +92,7 @@ local function failed(message, kind, manual)
 	ui.notice("Auto paused. See :M8 status", true)
 end
 
-local function request(manual, instruction)
+local function request(manual, instruction, kind, split)
 	M.dismiss()
 	local pos = context.position()
 	local blocked = context.blocker(pos.buf, manual)
@@ -105,11 +110,15 @@ local function request(manual, instruction)
 		end
 		return
 	end
+	local project
 	if instruction then
+		project = history.current(pos.path)
+		history.attach(project, input, pos.path)
+		input.mode = kind
 		input.instruction = instruction
 		input.cursor_line = api.nvim_get_current_line()
 	end
-	local name, model, effort = state.route(instruction and "ask" or "completion")
+	local name, model, effort = state.route(kind or "completion")
 	local stats = usage.get(name)
 	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
 	-- Manual requests are explicit retries. Cache only automatic lookups.
@@ -132,7 +141,7 @@ local function request(manual, instruction)
 	state.last_request = started
 	state.used = true
 	ui.waiting(pos, name)
-	local function finish(result, failure, kind, report)
+	local function finish(result, failure, error_kind, report)
 		if active ~= pending then
 			return
 		end
@@ -144,10 +153,21 @@ local function request(manual, instruction)
 		end
 		if failure then
 			stats.failed = stats.failed + 1
-			failed(failure, kind, manual)
+			failed(failure, error_kind, manual)
 			return
 		end
 		state.failures = 0
+		local turn
+		if project then
+			turn = { instruction = instruction, provider = name, file = input.file, answer = result.answer }
+			if result.answer then
+				history.record(project, turn)
+				state.last = ("Last answer in %.0f ms"):format(now() - started)
+				require("m8.chat").answer(project, name, result.answer, split)
+				return
+			end
+			turn.edit = result.text
+		end
 		local hunks, reason
 		if instruction and result.replace and result.replace ~= "" then
 			hunks, reason = edit.resolve(pos, input, result.replace, result.text)
@@ -169,7 +189,7 @@ local function request(manual, instruction)
 		stats.elapsed = stats.elapsed + elapsed
 		state.last = ("Last %s in %.0f ms"):format(hunks and "edit" or "suggestion", elapsed)
 		if hunks then
-			active = { pos = pos, hunks = hunks, why = result.why or "", stats = stats }
+			active = { pos = pos, project = project, turn = turn, hunks = hunks, why = result.why or "", stats = stats }
 			ui.diff(pos, hunks)
 			return
 		end
@@ -180,6 +200,7 @@ local function request(manual, instruction)
 			end
 		end
 		show(pos, result.text, result.why, stats)
+		active.project, active.turn = project, turn
 	end
 	local function preview(line)
 		if active == pending and context.current(pos) then
@@ -198,15 +219,21 @@ local function request(manual, instruction)
 	)
 end
 
-function M.ask()
+function M.ask(kind)
+	kind = kind or "ask"
+	local chat = require("m8.chat")
+	local split = chat.in_split()
+	if not chat.source() then
+		return
+	end
 	local blocked = context.blocker(api.nvim_get_current_buf(), true)
 	if blocked then
 		return ui.notice(blocked, true)
 	end
 	M.dismiss()
 	require("m8.prompt").open(function(instruction)
-		request(true, instruction)
-	end)
+		request(true, instruction, kind, split)
+	end, kind)
 end
 
 function M.suggest()
@@ -236,6 +263,7 @@ local function apply(partial)
 			return false
 		end
 		local proposal = active
+		proposal.turn.outcome = "accepted"
 		M.dismiss()
 		vim.go.undolevels = vim.go.undolevels
 		edit.apply(proposal.pos, proposal.hunks)
@@ -246,6 +274,14 @@ local function apply(partial)
 	local insert = partial and vim.fn.matchstr(text, [[^\_s*\(\k\+\|.\)]]) or text
 	if insert == "" then
 		return false
+	end
+	if active.turn then
+		active.turn.outcome = #insert == #text and "accepted" or "partially accepted"
+	end
+	local turn, project = active.turn, active.project
+	local rest = text:sub(#insert + 1)
+	if rest:find("%S") then
+		active.turn = nil
 	end
 	M.dismiss()
 	local lines = vim.split(insert, "\n", { plain = true })
@@ -258,9 +294,9 @@ local function apply(partial)
 	if stats then
 		stats.accepted = stats.accepted + 1
 	end
-	local rest = text:sub(#insert + 1)
 	if rest:find("%S") then
 		show(context.position(), rest, why)
+		active.turn, active.project = turn, project
 	end
 	return true
 end
@@ -295,9 +331,18 @@ local function typed_through(pos)
 		return false
 	end
 	local rest, why, stats = active.text:sub(#typed + 1), active.why, active.stats
+	local turn, project = active.turn, active.project
+	if turn then
+		if rest:find("%S") then
+			active.turn = nil
+		else
+			turn.outcome = "typed"
+		end
+	end
 	M.dismiss()
 	if rest:find("%S") then
 		show(pos, rest, why, stats)
+		active.turn, active.project = turn, project
 	end
 	return true
 end

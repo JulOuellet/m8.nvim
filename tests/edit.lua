@@ -19,7 +19,7 @@ local function ask(lines, row, col, instruction)
 end
 local function propose(original, text)
 	lua(
-		[[local original,text=...;R[#R].done(P.decode({replace=original,text=text,why="requested edit"},true))]],
+		[[local original,text=...;R[#R].done(P.decode({type="edit",replace=original,text=text,why="requested edit"},true))]],
 		original,
 		text
 	)
@@ -95,7 +95,7 @@ case("Ask refuses an unrelated, ambiguous, unchanged or missing target", functio
 	propose("same", "same")
 	eq(lua("return #marks()"), 0)
 	eq(lua("return contents()"), code)
-	eq(lua([[return P.decode({text="oops"},true)==nil]]), true)
+	eq(lua([[return P.decode({type="edit",text="oops"},true)==nil]]), true)
 	eq(lua([[return P.decode({text="oops",replace="same"})==nil]]), true)
 end)
 
