@@ -91,6 +91,9 @@ function M.decode(output, ask)
 	return { text = text, why = why, replace = original }
 end
 
+local Worker = require("m8.worker")
+local completion, interactive = Worker.new(), Worker.new()
+
 local dir
 local function workspace()
 	if not dir then
@@ -103,9 +106,8 @@ local function workspace()
 end
 
 function M.close()
-	if package.loaded["m8.worker"] then
-		require("m8.worker").close()
-	end
+	completion:close()
+	interactive:close()
 	if dir then
 		vim.uv.fs_unlink(dir .. "/schema.json")
 		vim.uv.fs_unlink(dir .. "/edit.json")
@@ -115,10 +117,12 @@ function M.close()
 end
 
 -- Settings shared by a request and the worker warmed up for it.
-local function prepare(adapter, model, ask)
+local function prepare(adapter, model, ask, effort)
 	local cfg = require("m8.config").options
 	local provider = adapter.name
-	local effort = cfg.effort[provider]
+	if effort == nil then
+		effort = cfg.effort[provider]
+	end
 	if model == nil then
 		model = adapter.model
 	end
@@ -141,34 +145,33 @@ local function prepare(adapter, model, ask)
 end
 
 -- Start the CLI before it is needed. No source text is sent.
-function M.warm(provider, model)
-	if not require("m8.config").options.persistent or require("m8.worker").settled(provider) then
+function M.warm(provider, model, effort)
+	if not require("m8.config").options.persistent then
 		return
 	end
 	if not M.available(provider) then
 		return
 	end
 	local adapter = M.registry[provider]
-	local opts, cwd = prepare(adapter, model)
+	local opts, cwd = prepare(adapter, model, false, effort)
 	if opts then
-		require("m8.worker").warm(adapter, opts, cwd)
+		completion:warm(adapter, opts, cwd)
 	end
 end
 
-function M.leave()
-	if package.loaded["m8.worker"] then
-		require("m8.worker").leave()
-	end
+function M.leave(buf)
+	completion:leave(buf)
+	interactive:leave(buf)
 end
 
-function M.request(provider, model, context, timeout, done, preview)
+function M.request(provider, model, context, timeout, done, preview, effort)
 	local adapter = M.registry[provider]
 	if not M.available(provider) then
 		done(nil, provider .. " CLI is missing from PATH. Run :M8 setup", "missing")
 		return
 	end
 	local ask = context.instruction ~= nil
-	local opts, cwd = prepare(adapter, model, ask)
+	local opts, cwd = prepare(adapter, model, ask, effort)
 	if not opts then
 		done(nil, "Cannot create a private m8 directory", "spawn")
 		return
@@ -183,7 +186,7 @@ function M.request(provider, model, context, timeout, done, preview)
 		done(result, reason, problem, report)
 	end
 	if require("m8.config").options.persistent then
-		return require("m8.worker").request(adapter, opts, cwd, input, timeout, finish, preview)
+		return (ask and interactive or completion):request(adapter, opts, cwd, input, timeout, finish, preview)
 	end
 	if not adapter.system_prompt then
 		input = prompt .. input

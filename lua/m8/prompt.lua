@@ -19,7 +19,7 @@ function M.open(submit)
 		height = 2,
 		style = "minimal",
 		border = "rounded",
-		title = " Ask m8 · " .. require("m8.state").provider .. " ",
+		title = " Ask m8 · " .. (require("m8.state").route("ask")) .. " ",
 		footer = " Enter to suggest · Esc to cancel ",
 		footer_pos = "right",
 	})

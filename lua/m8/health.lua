@@ -26,7 +26,7 @@ function M.check()
 		local info = M.inspect(name)
 		local adapter = info.adapter
 		if info.status == "missing" then
-			local report = name == require("m8.state").provider and h.warn or h.info
+			local report = name == require("m8.state").route("completion") and h.warn or h.info
 			report(name .. " missing. " .. adapter.install)
 		else
 			if info.version and vim.version.ge(info.version, adapter.version) then
