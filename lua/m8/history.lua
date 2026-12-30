@@ -40,6 +40,7 @@ end
 
 -- Budget whole exchanges, newest first. Serialize in chronological order.
 function M.attach(project, input, path)
+	input.project_notes = require("m8.memory").read(project.root)
 	local remaining = require("m8.config").options.history_bytes - 2
 	local recent = {}
 	for i = #project.turns, 1, -1 do
