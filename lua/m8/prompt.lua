@@ -3,9 +3,11 @@ local context = require("m8.context")
 local ui = require("m8.ui")
 local M = {}
 
-function M.open(submit)
+function M.open(submit, kind, origin)
 	local pos = context.position()
 	local insert = context.insert()
+	origin = origin or { insert = insert, col = pos.col, tick = pos.tick, row = pos.row }
+	pos.col = origin.col
 	local buf = api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].undolevels = -1
@@ -13,14 +15,15 @@ function M.open(submit)
 	vim.b[buf].m8_disable = true
 	local win = api.nvim_open_win(buf, true, {
 		relative = "cursor",
+		noautocmd = true,
 		row = 1,
 		col = 0,
 		width = math.max(1, math.min(64, vim.o.columns - 4)),
 		height = 2,
 		style = "minimal",
 		border = "rounded",
-		title = " Ask m8 · " .. (require("m8.state").route("ask")) .. " ",
-		footer = " Enter to suggest · Esc to cancel ",
+		title = " m8 · " .. kind .. " · " .. (require("m8.state").route(kind)) .. " ",
+		footer = " Enter to send · Esc to cancel ",
 		footer_pos = "right",
 	})
 	vim.wo[win].wrap = true
@@ -37,15 +40,15 @@ function M.open(submit)
 			end
 			return
 		end
-		if not insert then
+		if not origin.insert then
 			-- Match :M8 suggest in Normal mode, including multibyte characters.
 			local tail = api.nvim_get_current_line():sub(pos.col + 1)
 			pos.col = pos.col + math.max(0, vim.fn.byteidx(tail, 1))
 		end
 		api.nvim_win_set_cursor(pos.win, { pos.row + 1, pos.col })
 		if text ~= "" then
-			submit(text)
-		elseif not insert then
+			submit(text, origin)
+		elseif not origin.insert then
 			vim.cmd.stopinsert()
 		end
 	end

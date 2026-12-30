@@ -5,6 +5,7 @@
 
 ---@class m8.Config
 ---@field routes? {completion?:m8.Route, ask?:m8.Route, chat?:m8.Route, edit?:m8.Route}
+---@field history_bytes? integer Additional bytes of recent turns per interactive request.
 ---@field provider? string "auto" picks the first available CLI, preferring Codex.
 ---@field models? table<string,string|false> Set false to use a CLI default.
 ---@field effort? table<string,string|false>
@@ -17,11 +18,20 @@
 ---@field exclude? fun(buf:integer, path:string):boolean Additional exclusions.
 ---@field keymaps? table<string,string|false>|false
 local M = {}
-M.keys = { ask = "<M-a>", suggest = "<M-s>", accept = "<M-l>", accept_word = "<M-w>", why = "<M-?>", dismiss = "<M-]>" }
+M.keys = {
+	chat = "<M-c>",
+	ask = "<M-a>",
+	suggest = "<M-s>",
+	accept = "<M-l>",
+	accept_word = "<M-w>",
+	why = "<M-?>",
+	dismiss = "<M-]>",
+}
 
 local defaults = {
 	provider = "auto",
 	routes = {},
+	history_bytes = 16384,
 	models = {},
 	effort = {},
 	auto = false,

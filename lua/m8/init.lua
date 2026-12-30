@@ -43,6 +43,10 @@ function M.auto(enable)
 end
 
 M.ask = completion.ask
+function M.chat()
+	completion.dismiss()
+	require("m8.chat").toggle()
+end
 M.suggest = completion.suggest
 M.dismiss = completion.dismiss
 M.why = completion.why

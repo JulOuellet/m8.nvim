@@ -373,7 +373,7 @@ case("Claude cancels queued source and respects its original deadline", function
 end)
 
 case("one-shot Ask sends the cursor line and requests the edit schema", function()
-	install("codex", exec_reply({ replace = "old", text = "first\nsecond", why = "expanded" }))
+	install("codex", exec_reply({ type = "edit", replace = "old", text = "first\nsecond", why = "expanded" }))
 	lua([[M.setup({persistent=false,provider="codex"})]])
 	keys("iold<M-a>")
 	wait_for([[vim.bo.buftype=="nofile"]])
@@ -386,7 +386,7 @@ case("one-shot Ask sends the cursor line and requests the edit schema", function
 		local path=args[vim.fn.index(args,"--output-schema")+2]
 		return vim.json.decode(vim.fn.readfile(path)[1]).required
 	]]),
-		{ "text", "why", "replace" }
+		{ "text", "why", "replace", "type" }
 	)
 	keys("<M-l>")
 	wait_for("line()=='second'")

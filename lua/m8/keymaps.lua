@@ -46,6 +46,6 @@ end
 function M.register(opts)
 	M.skipped = {}
 	register("i", require("m8.config").keys, opts)
-	register("n", { ask = true }, opts)
+	register("n", { ask = true, chat = true }, opts)
 end
 return M
