@@ -3,9 +3,11 @@ local context = require("m8.context")
 local ui = require("m8.ui")
 local M = {}
 
-function M.open(submit, kind)
+function M.open(submit, kind, origin)
 	local pos = context.position()
 	local insert = context.insert()
+	origin = origin or { insert = insert, col = pos.col, tick = pos.tick, row = pos.row }
+	pos.col = origin.col
 	local buf = api.nvim_create_buf(false, true)
 	vim.bo[buf].bufhidden = "wipe"
 	vim.bo[buf].undolevels = -1
@@ -38,15 +40,15 @@ function M.open(submit, kind)
 			end
 			return
 		end
-		if not insert then
+		if not origin.insert then
 			-- Match :M8 suggest in Normal mode, including multibyte characters.
 			local tail = api.nvim_get_current_line():sub(pos.col + 1)
 			pos.col = pos.col + math.max(0, vim.fn.byteidx(tail, 1))
 		end
 		api.nvim_win_set_cursor(pos.win, { pos.row + 1, pos.col })
 		if text ~= "" then
-			submit(text)
-		elseif not insert then
+			submit(text, origin)
+		elseif not origin.insert then
 			vim.cmd.stopinsert()
 		end
 	end

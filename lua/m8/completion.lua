@@ -92,7 +92,7 @@ local function failed(message, kind, manual)
 	ui.notice("Auto paused. See :M8 status", true)
 end
 
-local function request(manual, instruction, kind, split)
+local function request(manual, instruction, kind, split, origin)
 	M.dismiss()
 	local pos = context.position()
 	local blocked = context.blocker(pos.buf, manual)
@@ -163,7 +163,7 @@ local function request(manual, instruction, kind, split)
 			if result.answer then
 				history.record(project, turn)
 				state.last = ("Last answer in %.0f ms"):format(now() - started)
-				require("m8.chat").answer(project, name, result.answer, split)
+				require("m8.chat").answer(project, name, result.answer, split, origin)
 				return
 			end
 			turn.edit = result.text
@@ -223,7 +223,8 @@ function M.ask(kind)
 	kind = kind or "ask"
 	local chat = require("m8.chat")
 	local split = chat.in_split()
-	if not chat.source() then
+	local ok, origin = chat.source()
+	if not ok then
 		return
 	end
 	local blocked = context.blocker(api.nvim_get_current_buf(), true)
@@ -231,9 +232,9 @@ function M.ask(kind)
 		return ui.notice(blocked, true)
 	end
 	M.dismiss()
-	require("m8.prompt").open(function(instruction)
-		request(true, instruction, kind, split)
-	end, kind)
+	require("m8.prompt").open(function(instruction, anchor)
+		request(true, instruction, kind, split, anchor)
+	end, kind, origin)
 end
 
 function M.suggest()

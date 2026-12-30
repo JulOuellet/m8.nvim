@@ -34,7 +34,19 @@ function M.source()
 		ui.notice("Project changed. Ask again", true)
 		return false
 	end
+	local here = context.position()
+	local origin = old.origin
+	if origin and here.tick == origin.tick and here.row == origin.row and here.col == old.anchor_col then
+		return true, origin
+	end
 	return true
+end
+
+local function dismiss()
+	local ok, origin = M.source()
+	if ok and origin and origin.insert then
+		vim.cmd.startinsert({ bang = origin.col == #api.nvim_get_current_line() })
+	end
 end
 
 local function transcript(project)
@@ -55,7 +67,7 @@ local function transcript(project)
 	return lines, last
 end
 
-local function display(project, title, lines, split, row)
+local function display(project, title, lines, split, row, origin)
 	close()
 	local source = context.position()
 	local buf = api.nvim_create_buf(false, true)
@@ -94,7 +106,18 @@ local function display(project, title, lines, split, row)
 		api.nvim_buf_delete(buf, { force = true })
 		return ui.notice("Cannot open the conversation window", true)
 	end
-	view = { win = win, buf = source.buf, source = source.win, project = project, split = split }
+	if origin then
+		api.nvim_win_set_cursor(source.win, { origin.row + 1, origin.col })
+	end
+	view = {
+		win = win,
+		buf = source.buf,
+		source = source.win,
+		project = project,
+		split = split,
+		origin = origin,
+		anchor_col = api.nvim_win_get_cursor(source.win)[2],
+	}
 	vim.wo[win].wrap = true
 	vim.wo[win].linebreak = true
 	vim.wo[win].foldenable = false
@@ -109,8 +132,8 @@ local function display(project, title, lines, split, row)
 	local function map(key, fn)
 		vim.keymap.set("n", key, fn, { buffer = buf, nowait = true, silent = true })
 	end
-	map("q", close)
-	map("<Esc>", close)
+	map("q", dismiss)
+	map("<Esc>", dismiss)
 	map("<CR>", function()
 		require("m8").ask()
 	end)
@@ -138,12 +161,12 @@ local function display(project, title, lines, split, row)
 	end
 end
 
-function M.answer(project, provider, answer, split)
+function M.answer(project, provider, answer, split, origin)
 	if split then
 		local lines, row = transcript(project)
-		return display(project, "Conversation", lines, true, row)
+		return display(project, "Conversation", lines, true, row, origin)
 	end
-	display(project, "m8 · " .. provider, vim.split(answer, "\n", { plain = true }))
+	display(project, "m8 · " .. provider, vim.split(answer, "\n", { plain = true }), false, nil, origin)
 end
 
 function M.in_split()
@@ -152,14 +175,15 @@ end
 
 function M.toggle()
 	if view and view.split then
-		return close()
+		return dismiss()
 	end
-	if not M.source() then
+	local ok, origin = M.source()
+	if not ok then
 		return
 	end
 	local project = history.current(api.nvim_buf_get_name(0))
 	local lines, row = transcript(project)
-	display(project, "Conversation", lines, true, row)
+	display(project, "Conversation", lines, true, row, origin)
 end
 
 function M.inspect()
