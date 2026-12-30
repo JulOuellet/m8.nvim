@@ -16,17 +16,9 @@
 ---@field cache_size? integer
 ---@field persistent? boolean Keep one warm CLI process instead of starting one per request.
 ---@field exclude? fun(buf:integer, path:string):boolean Additional exclusions.
----@field keymaps? table<string,string|false>|false
+---@field prefix? string Normal-mode prefix, default "<leader>m".
+---@field keymaps? table<string,string|false|{n?:string|false,i?:string|false}>|false
 local M = {}
-M.keys = {
-	chat = "<M-c>",
-	ask = "<M-a>",
-	suggest = "<M-s>",
-	accept = "<M-l>",
-	accept_word = "<M-w>",
-	why = "<M-?>",
-	dismiss = "<M-]>",
-}
 
 local defaults = {
 	provider = "auto",
@@ -40,7 +32,8 @@ local defaults = {
 	timeout_ms = 30000,
 	cache_size = 8,
 	persistent = true,
-	keymaps = M.keys,
+	prefix = "<leader>m",
+	keymaps = {},
 	exclude = function()
 		return false
 	end,
@@ -76,9 +69,13 @@ function M.parse(opts)
 	if config.provider ~= "auto" then
 		known(providers.registry, config.provider, "provider")
 	end
-	for _, field in ipairs({ "keymaps", "effort", "models" }) do
+	vim.validate("prefix", config.prefix, function(prefix)
+		return prefix:find("%S") ~= nil
+	end, "a non-empty prefix")
+	require("m8.keymaps").validate(config.keymaps)
+	for _, field in ipairs({ "effort", "models" }) do
 		for key, value in pairs(config[field] or {}) do
-			known(field == "keymaps" and M.keys or providers.registry, key, field .. " entry")
+			known(providers.registry, key, field .. " entry")
 			vim.validate(field .. "." .. key, value, function(x)
 				return x == false or (type(x) == "string" and x:find("%S") ~= nil)
 			end, "a non-empty string or false")

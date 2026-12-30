@@ -1,22 +1,17 @@
 local api = vim.api
 local M = {}
-local actions = {
-	"ask",
-	"question",
-	"edit",
-	"chat",
-	"context",
-	"new",
+-- These commands call the same no-argument Lua actions as the mappings.
+local direct = { "ask", "question", "edit", "chat", "context", "new", "usage" }
+local actions = vim.list_extend(vim.list_slice(direct), {
 	"compact",
 	"notes",
 	"suggest",
 	"provider",
 	"auto",
 	"status",
-	"usage",
 	"setup",
 	"login",
-}
+})
 local function choices(action)
 	if action == "auto" then
 		return { "on", "off" }
@@ -58,32 +53,15 @@ local function command(args)
 	local m8 = require("m8")
 	local action, arg = unpack(args.fargs)
 	if #args.fargs <= 2 then
-		if not arg then
-			if action == "ask" or action == "question" or action == "edit" then
-				return m8.ask(action == "question" and "chat" or action)
-			elseif action == "chat" then
-				return m8.chat()
-			elseif action == "context" then
-				m8.dismiss()
-				return require("m8.chat").inspect()
-			elseif action == "notes" or action == "compact" then
-				m8.dismiss()
-				return require("m8.notes").open(action == "compact")
-			elseif action == "new" then
-				m8.dismiss()
-				if require("m8.chat").source() then
-					local history = require("m8.history")
-					history.clear(history.current(api.nvim_buf_get_name(0)))
-					require("m8.ui").notice("Started a new conversation")
-				end
-				return
-			end
+		if not arg and vim.tbl_contains(direct, action) then
+			return m8[action]()
+		end
+		if not arg and (action == "notes" or action == "compact") then
+			m8.dismiss()
+			return require("m8.notes").open(action == "compact")
 		end
 		if action == "suggest" and not arg then
 			return suggest(m8)
-		end
-		if action == "usage" and not arg then
-			return require("m8.usage").open()
 		end
 		if action == "setup" and not arg then
 			return require("m8.health").choose()

@@ -11,7 +11,7 @@ function M.setup(opts)
 	config.options = options
 	state.reset(options)
 	require("m8.commands").register()
-	require("m8.keymaps").register(options.keymaps)
+	require("m8.keymaps").register(options)
 	completion.attach()
 end
 
@@ -43,10 +43,38 @@ function M.auto(enable)
 end
 
 M.ask = completion.ask
+
+function M.question()
+	return M.ask("chat")
+end
+
+function M.edit()
+	return M.ask("edit")
+end
+
 function M.chat()
 	completion.dismiss()
 	require("m8.chat").toggle()
 end
+
+function M.context()
+	completion.dismiss()
+	require("m8.chat").inspect()
+end
+
+function M.new()
+	completion.dismiss()
+	if require("m8.chat").source() then
+		local history = require("m8.history")
+		history.clear(history.current(vim.api.nvim_buf_get_name(0)))
+		require("m8.ui").notice("Started a new conversation")
+	end
+end
+
+function M.usage()
+	require("m8.usage").open()
+end
+
 M.suggest = completion.suggest
 M.dismiss = completion.dismiss
 M.why = completion.why

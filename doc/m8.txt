@@ -47,8 +47,9 @@ COMMANDS                                                     *m8-commands*
         to cancel before sending. See |m8-privacy|.
 
         Questions open a Markdown answer in the right-hand split.
-        While it is open, <M-a> from either window starts a prompt at
-        the end of the transcript. See |:M8-chat| for panel controls.
+        Use <Leader>ma in Normal mode or <M-a> in Insert mode to ask
+        from either window. With the panel open, the prompt appears
+        below the transcript. See |:M8-chat| for panel controls.
 
         Place the cursor on a line to change it and nearby lines. Ask
         waits for the full response, then shows an inline diff. Removed
@@ -119,15 +120,8 @@ setup() to customize defaults or when loading the module directly. >
             return vim.bo[buf].filetype == "gitcommit"
                 or path:find("/private/", 1, true) ~= nil
         end,
-        keymaps = {
-            ask = "<M-a>",
-            chat = "<M-c>",
-            suggest = "<M-s>",
-            accept = "<M-l>",
-            accept_word = "<M-w>",
-            why = "<M-?>",
-            dismiss = "<M-]>",
-        },
+        prefix = "<leader>m",
+        keymaps = {},
     })
 <
 The exclude function above is an example. By default no user exclusions
@@ -163,19 +157,38 @@ Use |hl-M8Suggestion| to change the appearance of a preview.
 
 MAPPINGS                                                     *m8-mappings*
 
-Set keymaps = false to disable the default shortcuts or set a single
-mapping to false. Existing global mappings take priority. Check
-:checkhealth m8 for skipped mappings. Custom shortcuts can use |<Plug>|. >
+Set mapleader before loading m8. The default leader is backslash.
+With Space as leader, type <Space>ma in Normal mode to ask.
+
+Normal       Insert  Target                      Action ~
+<Leader>ma   <M-a>   *<Plug>(m8-ask)*            Ask for an answer or edit.
+<Leader>mc   <M-c>   *<Plug>(m8-chat)*           Toggle the conversation.
+<Leader>me           *<Plug>(m8-edit)*           Request an edit.
+<Leader>mq           *<Plug>(m8-question)*       Request an answer.
+<Leader>mn           *<Plug>(m8-new)*            Start a new conversation.
+<Leader>mu           *<Plug>(m8-usage)*          Show session usage.
+<Leader>mx           *<Plug>(m8-context)*        Inspect project context.
+             <M-s>   *<Plug>(m8-suggest)*        Request a suggestion.
+             <M-l>   *<Plug>(m8-accept)*         Accept the preview.
+             <M-w>   *<Plug>(m8-accept-word)*    Take a word of ghost text.
+             <M-?>   *<Plug>(m8-why)*            Explain the suggestion.
+             <M-]>   *<Plug>(m8-dismiss)*        Cancel or dismiss.
+
+The prefix changes the Normal mode defaults. Each keymaps entry takes a
+full key sequence, or false to disable it. A string or false applies to
+every supported mode for that action. Use n or i to change just one mode.
+Use accept_word for the word shortcut. For example, this moves Chat to
+<Leader>ac, keeps <M-c> and binds Ask only in Normal mode. >
+    require("m8").setup({
+        prefix = "<leader>a",
+        keymaps = { ask = { n = "<leader>?", i = false } },
+    })
+<
+Existing global mappings take priority, followed by explicit shortcuts,
+then defaults. Run :checkhealth m8 for skipped mappings. Set keymaps to
+false to disable all default shortcuts. |<Plug>| targets stay available. >
     vim.keymap.set("i", "<C-l>", "<Plug>(m8-accept)")
 <
-<M-a>  *<Plug>(m8-ask)*           Ask from Normal or Insert mode.
-<M-c>  *<Plug>(m8-chat)*          Toggle the conversation split.
-<M-s>  *<Plug>(m8-suggest)*       Request a suggestion.
-<M-l>  *<Plug>(m8-accept)*        Accept the edit or ghost text.
-<M-w>  *<Plug>(m8-accept-word)*   Take a word of ghost text.
-<M-?>  *<Plug>(m8-why)*           Show a short explanation.
-<M-]>  *<Plug>(m8-dismiss)*       Cancel or dismiss.
-
                                                          *hl-M8Suggestion*
 M8Suggestion links to Comment by default. >
     highlight link M8Suggestion Special
@@ -188,6 +201,16 @@ require("m8").chat()                                    *m8.chat()*
         Toggle the conversation split. See |:M8-chat|.
 require("m8").ask()                                     *m8.ask()*
         Ask in the panel or at the cursor. See |:M8-ask|.
+require("m8").question()                                *m8.question()*
+        Ask for an answer only. See |:M8-question|.
+require("m8").edit()                                    *m8.edit()*
+        Request an edit. See |:M8-edit|.
+require("m8").new()                                     *m8.new()*
+        Start a new project conversation. See |:M8-new|.
+require("m8").usage()                                   *m8.usage()*
+        Show usage for this session. See |:M8-usage|.
+require("m8").context()                                 *m8.context()*
+        Inspect project context. See |:M8-context|.
 require("m8").suggest()                                 *m8.suggest()*
         Request at the current Insert-mode cursor.
 require("m8").accept()                                  *m8.accept()*

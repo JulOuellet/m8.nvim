@@ -12,7 +12,7 @@ local function ask(lines, row, col, instruction)
 		row,
 		col
 	)
-	keys("<M-a>")
+	keys("\\ma")
 	wait_for([[vim.bo.buftype=="nofile" and C.insert()]])
 	keys(instruction .. "<CR>")
 	wait_for("#R==1")
