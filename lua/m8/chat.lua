@@ -2,6 +2,7 @@ local api = vim.api
 local history = require("m8.history")
 local context = require("m8.context")
 local ui = require("m8.ui")
+local panel = require("m8.panel")
 local M = {}
 local view
 
@@ -67,7 +68,7 @@ local function transcript(project)
 	return lines, last
 end
 
-local function display(project, title, lines, split, row, origin)
+local function display(project, title, lines, split, origin)
 	close()
 	local source = context.position()
 	local buf = api.nvim_create_buf(false, true)
@@ -112,6 +113,7 @@ local function display(project, title, lines, split, row, origin)
 	view = {
 		win = win,
 		buf = source.buf,
+		chat = buf,
 		source = source.win,
 		project = project,
 		split = split,
@@ -121,24 +123,20 @@ local function display(project, title, lines, split, row, origin)
 	vim.wo[win].wrap = true
 	vim.wo[win].linebreak = true
 	vim.wo[win].foldenable = false
-	if split then
-		vim.wo[win].winbar = " m8 · Conversation "
-	end
 	vim.bo[buf].filetype = "markdown"
-	api.nvim_win_set_cursor(win, { row or 1, 0 })
-	if row then
-		vim.cmd("normal! zt")
+	if split then
+		panel.attach(view, dismiss, transcript)
+		view.render()
+	else
+		local opts = { buffer = buf, nowait = true, silent = true }
+		vim.keymap.set("n", "q", dismiss, opts)
+		vim.keymap.set("n", "<Esc>", dismiss, opts)
+		vim.keymap.set("n", "<CR>", function()
+			require("m8").ask()
+		end, opts)
 	end
-	local function map(key, fn)
-		vim.keymap.set("n", key, fn, { buffer = buf, nowait = true, silent = true })
-	end
-	map("q", dismiss)
-	map("<Esc>", dismiss)
-	map("<CR>", function()
-		require("m8").ask()
-	end)
-	api.nvim_create_autocmd("WinClosed", {
-		pattern = tostring(win),
+	api.nvim_create_autocmd("BufWipeout", {
+		buffer = buf,
 		once = true,
 		callback = function()
 			if view and view.win == win then
@@ -161,16 +159,60 @@ local function display(project, title, lines, split, row, origin)
 	end
 end
 
-function M.answer(project, provider, answer, split, origin)
-	if split then
-		local lines, row = transcript(project)
-		return display(project, "Conversation", lines, true, row, origin)
-	end
-	display(project, "m8 · " .. provider, vim.split(answer, "\n", { plain = true }), false, nil, origin)
+function M.has_panel()
+	return view
+		and view.split
+		and api.nvim_win_is_valid(view.win)
+		and api.nvim_win_get_tabpage(view.win) == api.nvim_get_current_tabpage()
 end
 
-function M.in_split()
-	return view and view.split and api.nvim_get_current_win() == view.win
+function M.refresh(project)
+	if M.has_panel() and view.project == project and not view.draft then
+		view.render()
+	end
+end
+
+function M.answer(project, origin)
+	if M.has_panel() and view.project == project then
+		view.render()
+		return
+	end
+	display(project, "Conversation", {}, true, origin)
+end
+
+function M.compose(kind, submit)
+	if api.nvim_get_current_win() ~= view.win then
+		local source = context.position()
+		if not context.allowed(source.buf) then
+			return ui.notice("Buffer excluded or not editable", true)
+		end
+		view.project = history.current(source.path)
+		view.source, view.buf = source.win, source.buf
+		view.origin = { row = source.row, col = source.col, insert = context.insert(), tick = source.tick }
+		view.anchor_col = source.col
+		view.render()
+	end
+	if
+		not api.nvim_win_is_valid(view.source)
+		or api.nvim_win_get_buf(view.source) ~= view.buf
+		or history.current(api.nvim_buf_get_name(view.buf)) ~= view.project
+	then
+		return ui.notice("Ask from the source buffer to reconnect", true)
+	end
+	if not context.allowed(view.buf) then
+		return ui.notice("Buffer excluded or not editable", true)
+	end
+	local here = context.position(view.source)
+	if
+		not view.origin
+		or here.tick ~= view.origin.tick
+		or here.row ~= view.origin.row
+		or here.col ~= view.anchor_col
+	then
+		view.origin = { row = here.row, col = here.col, tick = here.tick, insert = false }
+		view.anchor_col = here.col
+	end
+	panel.compose(view, kind, submit)
 end
 
 function M.toggle()
@@ -182,8 +224,11 @@ function M.toggle()
 		return
 	end
 	local project = history.current(api.nvim_buf_get_name(0))
-	local lines, row = transcript(project)
-	display(project, "Conversation", lines, true, row, origin)
+	if not origin then
+		local pos = context.position()
+		origin = { insert = context.insert(), row = pos.row, col = pos.col, tick = pos.tick }
+	end
+	display(project, "Conversation", {}, true, origin)
 end
 
 function M.inspect()

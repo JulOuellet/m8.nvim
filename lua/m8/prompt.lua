@@ -40,12 +40,7 @@ function M.open(submit, kind, origin)
 			end
 			return
 		end
-		if not origin.insert then
-			-- Match :M8 suggest in Normal mode, including multibyte characters.
-			local tail = api.nvim_get_current_line():sub(pos.col + 1)
-			pos.col = pos.col + math.max(0, vim.fn.byteidx(tail, 1))
-		end
-		api.nvim_win_set_cursor(pos.win, { pos.row + 1, pos.col })
+		api.nvim_win_set_cursor(pos.win, { pos.row + 1, context.insertion(pos, origin) })
 		if text ~= "" then
 			submit(text, origin)
 		elseif not origin.insert then
