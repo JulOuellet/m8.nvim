@@ -61,17 +61,28 @@ function M.blocker(buf, manual)
 	end
 end
 
-function M.position()
-	local buf = api.nvim_get_current_buf()
-	local cursor = api.nvim_win_get_cursor(0)
+function M.position(win)
+	win = win or api.nvim_get_current_win()
+	local buf = api.nvim_win_get_buf(win)
+	local cursor = api.nvim_win_get_cursor(win)
 	return {
 		buf = buf,
-		win = api.nvim_get_current_win(),
+		win = win,
 		tick = api.nvim_buf_get_changedtick(buf),
 		row = cursor[1] - 1,
 		col = cursor[2],
 		path = api.nvim_buf_get_name(buf),
 	}
+end
+
+-- Normal mode requests insert just after the current character, including
+-- multibyte text. Insert mode already has an exact insertion byte.
+function M.insertion(pos, origin)
+	if origin.insert then
+		return origin.col
+	end
+	local line = api.nvim_buf_get_lines(pos.buf, pos.row, pos.row + 1, false)[1]
+	return origin.col + math.max(0, vim.fn.byteidx(line:sub(origin.col + 1), 1))
 end
 
 function M.insert()

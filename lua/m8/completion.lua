@@ -28,6 +28,10 @@ function M.dismiss()
 		if old.turn then
 			old.turn.outcome = old.turn.outcome or "dismissed"
 			history.record(old.project, old.turn)
+			require("m8.chat").refresh(old.project)
+		end
+		if old.panel then
+			old.panel.clear()
 		end
 		if old.cancel then
 			old.stats.cancelled = old.stats.cancelled + 1
@@ -95,11 +99,11 @@ local function failed(message, kind, manual)
 	ui.notice("Auto paused. See :M8 status", true)
 end
 
-local function request(manual, instruction, kind, split, origin)
+local function request(manual, instruction, kind, origin, panel)
 	M.dismiss()
-	local pos = context.position()
+	local pos = panel and panel.pos or context.position()
 	local blocked = context.blocker(pos.buf, manual)
-	if not context.insert() or blocked then
+	if (not panel and not context.insert()) or blocked then
 		if manual then
 			ui.notice(blocked or "Enter Insert mode first", true)
 		end
@@ -119,7 +123,7 @@ local function request(manual, instruction, kind, split, origin)
 		history.attach(project, input, pos.path)
 		input.mode = kind
 		input.instruction = instruction
-		input.cursor_line = api.nvim_get_current_line()
+		input.cursor_line = api.nvim_buf_get_lines(pos.buf, pos.row, pos.row + 1, false)[1]
 	end
 	local name, model, effort = state.route(kind or "completion")
 	local stats = usage.get(name)
@@ -138,12 +142,16 @@ local function request(manual, instruction, kind, split, origin)
 	end
 	local category = instruction and "ask" or manual and "manual" or "auto"
 	stats[category] = stats[category] + 1
-	local pending = { pos = pos, stats = stats }
+	local pending = { pos = pos, stats = stats, panel = panel }
 	active = pending
 	local started = now()
 	state.last_request = started
 	state.used = true
-	ui.waiting(pos, name)
+	if panel then
+		panel.wait(instruction, name)
+	else
+		ui.waiting(pos, name)
+	end
 	local function finish(result, failure, error_kind, report)
 		if active ~= pending then
 			return
@@ -151,7 +159,10 @@ local function request(manual, instruction, kind, split, origin)
 		pending.cancel = nil
 		usage.report(stats, report)
 		M.dismiss()
-		if not context.current(pos) or not context.allowed(pos.buf) then
+		if
+			(panel and not panel.valid())
+			or (not panel and (not context.current(pos) or not context.allowed(pos.buf)))
+		then
 			return
 		end
 		if failure then
@@ -166,7 +177,7 @@ local function request(manual, instruction, kind, split, origin)
 			if result.answer then
 				history.record(project, turn)
 				state.last = ("Last answer in %.0f ms"):format(now() - started)
-				require("m8.chat").answer(project, name, result.answer, split, origin)
+				require("m8.chat").answer(project, origin)
 				return
 			end
 			turn.edit = result.text
@@ -186,6 +197,9 @@ local function request(manual, instruction, kind, split, origin)
 				ui.notice(state.last)
 			end
 			return
+		end
+		if panel then
+			panel.edit(instruction)
 		end
 		local elapsed = now() - started
 		stats.shown = stats.shown + 1
@@ -220,12 +234,18 @@ local function request(manual, instruction, kind, split, origin)
 		not instruction and preview or nil,
 		effort
 	)
+	return true
 end
 
 function M.ask(kind)
 	kind = kind or "ask"
 	local chat = require("m8.chat")
-	local split = chat.in_split()
+	M.dismiss()
+	if chat.has_panel() then
+		return chat.compose(kind, function(text, anchor, panel)
+			return request(true, text, kind, anchor, panel)
+		end)
+	end
 	local ok, origin = chat.source()
 	if not ok then
 		return
@@ -234,9 +254,8 @@ function M.ask(kind)
 	if blocked then
 		return ui.notice(blocked, true)
 	end
-	M.dismiss()
 	require("m8.prompt").open(function(instruction, anchor)
-		request(true, instruction, kind, split, anchor)
+		request(true, instruction, kind, anchor)
 	end, kind, origin)
 end
 

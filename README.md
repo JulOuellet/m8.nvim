@@ -26,7 +26,11 @@ To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto 
 
 ## Ask a question or request a change
 
-Press **Alt-a** and ask “Why is this buffer allocated on the heap?” Read the Markdown answer in a floating window. **Esc** closes it. **Enter** opens a follow-up prompt. Try “Use a stack buffer instead” to preview an edit. **Alt-c** opens the project conversation in a split.
+Press **Alt-a** and ask “Why is this buffer allocated on the heap?” Answers open the conversation in a right-hand split. Edits preview directly in the source window.
+
+With the panel open, **Alt-a** from either window starts a question at the bottom of the transcript. In the panel, **Enter** or **i** also starts a follow-up. Type “Use a stack buffer instead” and press **Enter** to send. The panel stays open while you review the edit in your source file.
+
+**Esc** cancels a draft. In Normal mode, **q** or **Esc** closes the panel. **Alt-c** toggles it.
 
 Ask chooses between an answer and an edit in one model request. Use `:M8 question` for an answer only or `:M8 edit` to request code explicitly.
 
@@ -105,7 +109,7 @@ require("m8").setup({
 
 | Command | Effect |
 |---|---|
-| `:M8 ask` | Open the floating prompt |
+| `:M8 ask` | Type in the conversation panel or use a quick prompt when it is closed |
 | `:M8 question`, `:M8 edit` | Request an answer or a code change explicitly |
 | `:M8 chat` | Toggle the project conversation |
 | `:M8 context` | Inspect the current Ask context locally |

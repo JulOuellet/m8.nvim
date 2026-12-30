@@ -40,13 +40,15 @@ COMMANDS                                                     *m8-commands*
         codex over claude. A failed request never switches providers.
 
 :M8 ask                                                         *:M8-ask*
-        Open a floating prompt in Normal or Insert mode. Type a request
+        Ask from Normal or Insert mode. When the panel is closed, a
+        quick prompt opens at the cursor. Type a request
         such as "Parse argv here" and press <CR>. The provider receives
         your instruction, project context and code. Press <Esc> or <C-c>
         to cancel before sending. See |m8-privacy|.
 
-        Questions open a Markdown answer. Press <CR> to follow up,
-        <M-c> to expand the conversation, or <Esc> to close it.
+        Questions open a Markdown answer in the right-hand split.
+        While it is open, <M-a> from either window starts a prompt at
+        the end of the transcript. See |:M8-chat| for panel controls.
 
         Place the cursor on a line to change it and nearby lines. Ask
         waits for the full response, then shows an inline diff. Removed
@@ -64,8 +66,10 @@ COMMANDS                                                     *m8-commands*
         Force an answer or an edit. By default Ask decides in one call.
 
 :M8 chat                                                        *:M8-chat*
-        Toggle the project conversation split. Press <CR> to follow up.
-        Use q or <Esc> to close it.
+        Toggle the conversation split. In the panel press <CR> or i to
+        start a follow-up. Press <CR> to send or <Esc> to cancel.
+        Answers stay in the panel. Edits return focus to the source
+        for review. In Normal mode press q or <Esc> to close the panel.
 
 :M8 context                                                  *:M8-context*
         Inspect nearby code, project notes and recent turns locally.
@@ -183,7 +187,7 @@ require("m8").setup(opts)                               *m8.setup()*
 require("m8").chat()                                    *m8.chat()*
         Toggle the conversation split. See |:M8-chat|.
 require("m8").ask()                                     *m8.ask()*
-        Open the floating prompt. See |:M8-ask|.
+        Ask in the panel or at the cursor. See |:M8-ask|.
 require("m8").suggest()                                 *m8.suggest()*
         Request at the current Insert-mode cursor.
 require("m8").accept()                                  *m8.accept()*
