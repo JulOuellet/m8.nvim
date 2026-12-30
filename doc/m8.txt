@@ -42,8 +42,12 @@ COMMANDS                                                     *m8-commands*
 :M8 ask                                                         *:M8-ask*
         Open a floating prompt in Normal or Insert mode. Type a request
         such as "Parse argv here" and press <CR>. The provider receives
-        your instruction and the usual nearby code. Press <Esc> or <C-c>
+        your instruction, project context and code. Press <Esc> or <C-c>
         to cancel before sending. See |m8-privacy|.
+
+        Questions open a Markdown answer. Press <CR> to follow up,
+        <M-c> to expand the conversation, or <Esc> to close it.
+
         Place the cursor on a line to change it and nearby lines. Ask
         waits for the full response, then shows an inline diff. Removed
         lines start with - and added lines start with +. The original
@@ -54,6 +58,29 @@ COMMANDS                                                     *m8-commands*
         current character if you started in Normal mode. Press <M-l> to
         accept or <M-]> to dismiss. Use <Esc>u to undo the whole edit.
         Ask requests stay out of the automatic cache.
+
+:M8 question                                                *:M8-question*
+:M8 edit                                                        *:M8-edit*
+        Force an answer or an edit. By default Ask decides in one call.
+
+:M8 chat                                                        *:M8-chat*
+        Toggle the project conversation split. Press <CR> to follow up.
+        Use q or <Esc> to close it.
+
+:M8 context                                                  *:M8-context*
+        Inspect nearby code, project notes and recent turns locally.
+
+:M8 new                                                          *:M8-new*
+        Clear this project's conversation. Saved notes remain available.
+
+:M8 compact                                                  *:M8-compact*
+        Ask the chat model to summarize recent turns and existing notes.
+        Edit the draft and press <C-s> to replace saved notes and clear
+        the conversation. Press q in Normal mode to discard the draft.
+
+:M8 notes                                                      *:M8-notes*
+        Edit project notes without calling a model. Save with <C-s>.
+        A blank buffer removes the notes. Maximum 5 lines and 1200 bytes.
 
 :M8 suggest                                                 *:M8-suggest*
         Append after the cursor and request a suggestion. Also works via
@@ -80,6 +107,8 @@ setup() to customize defaults or when loading the module directly. >
         timeout_ms = 30000,
         cache_size = 8,
         persistent = true,
+        history_bytes = 16384,
+        routes = {},
         models = { codex = "gpt-6-luna", claude = "haiku" },
         effort = { codex = "low", claude = "low" },
         exclude = function(buf, path)
@@ -88,6 +117,7 @@ setup() to customize defaults or when loading the module directly. >
         end,
         keymaps = {
             ask = "<M-a>",
+            chat = "<M-c>",
             suggest = "<M-s>",
             accept = "<M-l>",
             accept_word = "<M-w>",
@@ -99,6 +129,18 @@ setup() to customize defaults or when loading the module directly. >
 The exclude function above is an example. By default no user exclusions
 are applied. Return true to skip a buffer or set b:m8_disable to v:true.
 Errors in the callback block requests. Built-in exclusions always apply.
+
+Routes accept provider, model and effort. An example follows. >
+    routes = {
+        completion = { provider = "codex" },
+        ask = { provider = "claude", model = "sonnet" },
+        edit = { provider = "codex", model = false },
+    }
+<
+Use completion for suggestions, ask for |:M8-ask| and follow-ups, chat
+for |:M8-question| and |:M8-compact|, and edit for |:M8-edit|. Omitted
+chat and edit routes use ask. An explicit |:M8-provider| choice overrides
+routes. Use :M8 provider auto to restore them.
 
 Set an individual model or effort to false to omit the CLI flag. Choose
 models available to your account. CLI options target Codex CLI 0.180.0
@@ -122,7 +164,8 @@ mapping to false. Existing global mappings take priority. Check
 :checkhealth m8 for skipped mappings. Custom shortcuts can use |<Plug>|. >
     vim.keymap.set("i", "<C-l>", "<Plug>(m8-accept)")
 <
-<M-a>  *<Plug>(m8-ask)*           Ask for code in Normal or Insert mode.
+<M-a>  *<Plug>(m8-ask)*           Ask from Normal or Insert mode.
+<M-c>  *<Plug>(m8-chat)*          Toggle the conversation split.
 <M-s>  *<Plug>(m8-suggest)*       Request a suggestion.
 <M-l>  *<Plug>(m8-accept)*        Accept the edit or ghost text.
 <M-w>  *<Plug>(m8-accept-word)*   Take a word of ghost text.
@@ -137,6 +180,8 @@ LUA API                                                           *m8-api*
 
 require("m8").setup(opts)                               *m8.setup()*
         Validate options and reset the current session and mappings.
+require("m8").chat()                                    *m8.chat()*
+        Toggle the conversation split. See |:M8-chat|.
 require("m8").ask()                                     *m8.ask()*
         Open the floating prompt. See |:M8-ask|.
 require("m8").suggest()                                 *m8.suggest()*
@@ -157,8 +202,19 @@ require("m8").auto(enabled)                             *m8.auto()*
 
 CONTEXT AND PRIVACY                                            *m8-privacy*
 
-Requests send the filetype and nearby buffer text, including unsaved edits,
-to the chosen CLI. Context includes the cursor line (up to 4096 bytes),
+m8 keeps the last 50 turns in memory per Git worktree or file directory.
+Unnamed buffers use the working directory to find the project. Interactive
+requests can share earlier questions, answers and edits with a new provider.
+The history_bytes budget selects recent whole turns. Set it to 0 to omit
+prior turns. Ask also sends the relative file name and saved notes. Inspect
+the context with |:M8-context|. Autocomplete receives no conversation data.
+
+Exiting never sends a request or saves a transcript. Only notes you save
+persist, in plain text under stdpath("state")/m8/notes/. Check them for
+secrets. Compaction sends recent turns and notes without a source snapshot.
+
+Completion and Ask send the filetype and nearby code to the chosen CLI.
+This includes unsaved edits, the cursor line (up to 4096 bytes),
 up to 40 preceding lines (6000 bytes) and 10 following lines (2000 bytes).
 Some sensitive paths and their symlinks are excluded. Other files may
 still contain secrets. Only use m8 with material you may share.
@@ -169,8 +225,9 @@ With persistent = false each request starts a new CLI. Codex uses read-only
 mode, ephemeral sessions and ignores user config. Claude uses restricted
 print mode with built-in tools disabled.
 
-By default m8 keeps one worker. Codex uses a new ephemeral thread without
-tools per completion. The server may load local Codex configuration. Claude
+By default m8 keeps separate completion and interactive workers.
+Codex starts a fresh ephemeral thread without tools for each request.
+Its server may load local Codex configuration. Claude
 allows slash commands for /clear and passes source as JSON. After each
 completed or interrupted turn, m8 waits for confirmation that Claude reset
 the conversation before sending more source. If that fails, m8 replaces

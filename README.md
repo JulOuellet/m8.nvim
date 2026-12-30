@@ -6,7 +6,7 @@ An inline pair programmer for Neovim. Preview a change, read why it was suggeste
 
 **Experimental.** Suggestions can take several seconds. The Lua API and defaults may change as the plugin evolves.
 
-m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests are opt-in. By default, m8 reuses a local CLI process and starts each suggestion with fresh conversation context.
+m8 calls your installed Codex or Claude Code CLI. It uses the CLI's own authentication and never reads your credential files. Automatic requests are opt-in. By default, autocomplete and interactive requests use separate warm CLI processes. m8 manages the project conversation across providers.
 
 ## Try it locally
 
@@ -24,7 +24,11 @@ The example opens a Lua function in Insert mode. Press **Alt-s** to request your
 
 To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto on`, then press `A` on the `return` line and type `math.`. Stay in Insert mode and pause. After a 350 ms pause, m8 requests a suggestion, with at least one second between requests. Text may appear while the provider label is visible. Wait for that label to disappear before accepting. Typing more, moving the cursor or pressing Escape cancels the pending request. Run `:M8 status` to see the last outcome.
 
-## Ask for a change
+## Ask a question or request a change
+
+Press **Alt-a** and ask “Why is this buffer allocated on the heap?” Read the Markdown answer in a floating window. **Esc** closes it. **Enter** opens a follow-up prompt. Try “Use a stack buffer instead” to preview an edit. **Alt-c** opens the project conversation in a split.
+
+Ask chooses between an answer and an edit in one model request. Use `:M8 question` for an answer only or `:M8 edit` to request code explicitly.
 
 Put the cursor on a line you want to change and press **Alt-a** in Normal or Insert mode, or run `:M8 ask`. For example, place the cursor anywhere on `puts(argv[1]);` inside C's `main` and ask “Loop over all arguments and print each on its own line.”
 
@@ -33,13 +37,28 @@ Press **Enter** to send the request, cursor line and nearby code to your provide
 - **Edits** appear as an inline diff. Lines marked `-` will be removed and lines marked `+` will be added. The original block must match the supplied code exactly and include the cursor line. Ambiguous matches are discarded.
 - **Insertions** appear as ghost text at the cursor, after the current character if you started in Normal mode.
 
-Press **Alt-l** to accept or **Alt-]** to dismiss. You can undo the entire edit with **Esc** then **u**. Each request is independent. Set `keymaps = { ask = false }` to disable the shortcut or supply a different key.
+Press **Alt-l** to accept or **Alt-]** to dismiss. You can undo the entire edit with **Esc** then **u**. Set `keymaps = { ask = false }` to disable the shortcut or supply a different key.
+
+## Project memory
+
+m8 keeps the last 50 turns in memory per Git worktree. Outside Git it uses the file’s directory. Unnamed buffers use the working directory to find the project. Questions and edits include a project-relative filename for named files, fresh nearby source, saved notes and recent whole turns up to `history_bytes` (default 16,384). A turn records the question and either an answer or a proposed edit with its outcome. Autocomplete receives only nearby source and the filetype.
+
+**Switching providers shares this context with the new provider on the next interactive request.** Inspect it with `:M8 context`. Run `:M8 new` to clear recent turns. Set `history_bytes = 0` to omit prior turns from requests.
+
+At the end of a session, run **`:M8 compact`** to draft up to five short notes about decisions and open questions. This sends the recent conversation and any saved notes to the chat route. Review and edit the draft in Neovim.
+
+- **Ctrl-s** replaces the notes and clears the current conversation. The limit is five lines and 1,200 bytes.
+- **q** in Normal mode discards the draft and keeps the conversation.
+- **`:M8 notes`** lets you edit notes locally. Save an empty buffer to remove them.
+
+Neovim exits without generating a summary or saving the transcript. Only explicitly saved notes persist, in plain text under `stdpath("state")/m8/notes/`. Review them for sensitive information before saving.
 
 ## Shortcuts
 
 | Key | Action | Mapping target |
 |---|---|---|
-| Alt-a | Ask for code (Normal or Insert mode) | `<Plug>(m8-ask)` |
+| Alt-a | Ask a question or request code (Normal or Insert mode) | `<Plug>(m8-ask)` |
+| Alt-c | Toggle the conversation split (Normal or Insert mode) | `<Plug>(m8-chat)` |
 | Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
 | Alt-? | Explain the suggestion in a floating window | `<Plug>(m8-why)` |
 | Alt-w | Accept one word of ghost text or a punctuation mark | `<Plug>(m8-accept-word)` |
@@ -65,10 +84,33 @@ Run `:M8 setup` to pick a provider and check your login. In Insert mode, press *
 
 If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work without calling `setup()`. To customize a manual installation, call `require("m8").setup(opts)`. See [the help file](doc/m8.txt) for every option and the Lua API.
 
+## Route requests by task
+
+The default configuration works with one installed CLI. If both are available, you can split the work between them. For example, to use Codex for autocomplete and Claude for discussion, set these options.
+
+```lua
+require("m8").setup({
+    routes = {
+        completion = { provider = "codex", effort = "low" },
+        ask = { provider = "claude", model = "sonnet" },
+        chat = { provider = "claude", model = "sonnet" },
+        edit = { provider = "codex", model = false },
+    },
+})
+```
+
+`ask` handles **Alt-a** and follow-ups, including the decision to answer or edit. `chat` handles `:M8 question` and compaction. `edit` handles `:M8 edit`. Omitted chat and edit routes use the Ask route. Each route can set a provider, model and effort. Choose models supported by your accounts. A session override such as `:M8 provider claude` takes precedence over all routes. Use `:M8 provider auto` to resume routing.
+
 ## Commands
 
 | Command | Effect |
 |---|---|
+| `:M8 ask` | Open the floating prompt |
+| `:M8 question`, `:M8 edit` | Request an answer or a code change explicitly |
+| `:M8 chat` | Toggle the project conversation |
+| `:M8 context` | Inspect the current Ask context locally |
+| `:M8 new` | Clear this project’s in-memory conversation |
+| `:M8 compact`, `:M8 notes` | Draft a summary or edit saved notes locally |
 | `:M8 setup` | Check available CLIs, select a provider and optionally sign in |
 | `:checkhealth m8` | Check versions, login status and skipped mappings |
 | `:M8 login [codex\|claude]` | Open the official CLI login in a terminal split |
@@ -83,7 +125,7 @@ Auto selection prefers an installed Codex CLI, followed by Claude. It checks exe
 
 ## Session usage
 
-Run `:M8 usage` to compare Codex and Claude in the current Neovim session. Press **q** or **Esc** to close. Opening the report makes no provider requests. Only aggregate counters are kept in memory.
+Run `:M8 usage` to compare Codex and Claude in the current Neovim session. Press **q** or **Esc** to close. Opening the report makes no provider requests. The report keeps aggregate counters in memory. Ask counts include questions, edits and compaction. Only code previews affect the acceptance rate.
 
 Each preview counts as accepted the first time you take a word or accept the whole change. Cached previews count toward acceptance. They add no provider requests and are excluded from mean preview time.
 
@@ -93,7 +135,7 @@ Both CLIs can report input and output tokens. Claude can also report an estimate
 
 ## What gets sent
 
-A request includes the filetype, the cursor line, up to 40 preceding lines and up to 10 following lines. Byte limits apply. This can include unsaved edits. m8 avoids common sensitive names, resolved symlinks, special buffers and read-only files. Filename checks cannot detect arbitrary secrets.
+Completion and Ask requests include the filetype, the cursor line, up to 40 preceding lines and up to 10 following lines. Byte limits apply. This can include unsaved edits. See [Project memory](#project-memory) for the additional context sent with interactive requests. m8 avoids common sensitive names, resolved symlinks, special buffers and read-only files. Filename checks cannot detect arbitrary secrets.
 
 Only request suggestions on material you can share with the selected provider. Use `:let b:m8_disable = v:true` or an `exclude` callback for additional exclusions. Requests may consume plan usage or incur charges, including when cancelled. Review your CLI login and billing settings.
 
@@ -104,7 +146,7 @@ With the default `persistent = true`, m8 previews ordinary completions as they s
 - Codex prepares a separate ephemeral thread without tools for each suggestion. Its app server can read your Codex configuration.
 - Claude runs in restricted mode with tools disabled. The worker enables slash commands to send `/clear` after each completed or interrupted request. Source text is wrapped in JSON. If Claude cannot confirm the reset, m8 replaces the process before sending more code. Leaving the buffer stops Claude.
 
-Changing providers or idling for five minutes ends the worker. When a worker detects a rate limit, automatic requests pause for 30 seconds.
+Changing providers or idling for five minutes ends the affected workers. When a worker detects a rate limit, automatic requests pause for 30 seconds.
 
 Set `persistent = false` to start a new CLI per request. Codex then uses ephemeral read-only mode and ignores user configuration. Claude keeps its tools disabled and also disables slash commands.
 
