@@ -26,15 +26,15 @@ To test **automatic suggestions** in the same demo, press Escape, run `:M8 auto 
 
 ## Ask a question or request a change
 
-Press **Alt-a** and ask “Why is this buffer allocated on the heap?” Answers open the conversation in a right-hand split. Edits preview directly in the source window.
+Press `<leader>ma` in Normal mode or **Alt-a** in Insert mode and ask “Why is this buffer allocated on the heap?” Answers open the conversation in a right-hand split. Edits preview directly in the source window.
 
-With the panel open, **Alt-a** from either window starts a question at the bottom of the transcript. In the panel, **Enter** or **i** also starts a follow-up. Type “Use a stack buffer instead” and press **Enter** to send. The panel stays open while you review the edit in your source file.
+With the panel open, `<leader>ma` from either window starts a question at the bottom of the transcript. In the panel, **Enter** or **i** also starts a follow-up. Type “Use a stack buffer instead” and press **Enter** to send. The panel stays open while you review the edit in your source file.
 
-**Esc** cancels a draft. In Normal mode, **q** or **Esc** closes the panel. **Alt-c** toggles it.
+**Esc** cancels a draft. In Normal mode, **q** or **Esc** closes the panel. Toggle it with `<leader>mc` in Normal mode or **Alt-c** in Insert mode.
 
 Ask chooses between an answer and an edit in one model request. Use `:M8 question` for an answer only or `:M8 edit` to request code explicitly.
 
-Put the cursor on a line you want to change and press **Alt-a** in Normal or Insert mode, or run `:M8 ask`. For example, place the cursor anywhere on `puts(argv[1]);` inside C's `main` and ask “Loop over all arguments and print each on its own line.”
+Put the cursor on a line you want to change and press `<leader>ma` in Normal mode, **Alt-a** in Insert mode, or run `:M8 ask`. For example, place the cursor anywhere on `puts(argv[1]);` inside C's `main` and ask “Loop over all arguments and print each on its own line.”
 
 Press **Enter** to send the request, cursor line and nearby code to your provider. Escape cancels the prompt. Ask waits for the full reply before showing the preview.
 
@@ -59,34 +59,40 @@ Neovim exits without generating a summary or saving the transcript. Only explici
 
 ## Shortcuts
 
-| Key | Action | Mapping target |
-|---|---|---|
-| Alt-a | Ask a question or request code (Normal or Insert mode) | `<Plug>(m8-ask)` |
-| Alt-c | Toggle the conversation split (Normal or Insert mode) | `<Plug>(m8-chat)` |
-| Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
-| Alt-? | Explain the suggestion in a floating window | `<Plug>(m8-why)` |
-| Alt-w | Accept one word of ghost text or a punctuation mark | `<Plug>(m8-accept-word)` |
-| Alt-l | Accept the edit or remaining ghost text | `<Plug>(m8-accept)` |
-| Alt-] | Cancel or dismiss | `<Plug>(m8-dismiss)` |
+In **Normal mode**, use your leader followed by `m` and an action. With Space as leader, press **Space m a** to ask. Neovim's default leader is `\`. Set `vim.g.mapleader` before loading m8.
+
+| Normal | Insert | Action | Mapping target |
+|---|---|---|---|
+| `<leader>ma` | Alt-a | Ask for an answer or edit | `<Plug>(m8-ask)` |
+| `<leader>mc` | Alt-c | Toggle the conversation split | `<Plug>(m8-chat)` |
+| `<leader>me` | | Request an edit | `<Plug>(m8-edit)` |
+| `<leader>mq` | | Ask for an answer only | `<Plug>(m8-question)` |
+| `<leader>mn` | | Start a new conversation | `<Plug>(m8-new)` |
+| `<leader>mu` | | Show session usage | `<Plug>(m8-usage)` |
+| `<leader>mx` | | Inspect project context | `<Plug>(m8-context)` |
+| | Alt-s | Request a suggestion | `<Plug>(m8-suggest)` |
+| | Alt-? | Explain the suggestion | `<Plug>(m8-why)` |
+| | Alt-w | Accept one word or punctuation mark | `<Plug>(m8-accept-word)` |
+| | Alt-l | Accept the edit or remaining ghost text | `<Plug>(m8-accept)` |
+| | Alt-] | Cancel or dismiss | `<Plug>(m8-dismiss)` |
 
 Typing a matching prefix shortens the preview. Moving away or typing something else dismisses it. Each accepted edit starts a new undo block.
 
 ## Install with lazy.nvim
 
 ```lua
-return {
-    "JulOuellet/m8.nvim",
-    main = "m8",
-    opts = {
-        provider = "auto",
-        auto = false,
-    },
-}
+return { "JulOuellet/m8.nvim" }
 ```
 
 Run `:M8 setup` to pick a provider and check your login. In Insert mode, press **Alt-s** to request a suggestion and **Alt-l** to accept it. Set `auto = true` to request suggestions after you pause typing in a named file.
 
 If your plugin manager sources `plugin/m8.lua`, the commands and shortcuts work without calling `setup()`. To customize a manual installation, call `require("m8").setup(opts)`. See [the help file](doc/m8.txt) for every option and the Lua API.
+
+### Customize shortcuts
+
+Set `opts = { prefix = "<leader>a" }` to move Normal mode shortcuts to `<leader>a`. Ask then uses `<leader>aa`. Set `opts = { keymaps = false }` to keep only the commands, Lua API and `<Plug>` targets for these actions.
+
+To restore the previous Alt shortcuts in both modes, use `opts = { keymaps = { ask = "<M-a>", chat = "<M-c>" } }`. To change one mode, supply a complete key sequence for `n` or `i`. For example, `keymaps = { ask = { n = "<leader>?", i = false } }` maps Ask to `<leader>?` and disables its Insert shortcut. Existing global mappings take priority. Run `:checkhealth m8` to see skipped shortcuts.
 
 ## Route requests by task
 
@@ -103,7 +109,7 @@ require("m8").setup({
 })
 ```
 
-`ask` handles **Alt-a** and follow-ups, including the decision to answer or edit. `chat` handles `:M8 question` and compaction. `edit` handles `:M8 edit`. Omitted chat and edit routes use the Ask route. Each route can set a provider, model and effort. Choose models supported by your accounts. A session override such as `:M8 provider claude` takes precedence over all routes. Use `:M8 provider auto` to resume routing.
+`ask` handles `:M8 ask` and follow-ups, including the decision to answer or edit. `chat` handles `:M8 question` and compaction. `edit` handles `:M8 edit`. Omitted chat and edit routes use the Ask route. Each route can set a provider, model and effort. Choose models supported by your accounts. A session override such as `:M8 provider claude` takes precedence over all routes. Use `:M8 provider auto` to resume routing.
 
 ## Commands
 
