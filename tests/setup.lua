@@ -95,3 +95,17 @@ case("buffer opt-out and failing exclusion predicate prevent provider calls", fu
 	lua([[vim.b.m8_disable=nil;M.setup({exclude=function() error("broken") end});M.suggest()]])
 	eq(lua("return #R"), 0)
 end)
+
+case("routing honors provider switches without crossing model names", function()
+	lua(
+		[[M.setup({routes={ask={provider="claude",model="sonnet",effort="high"}, completion={provider="codex",model="fast"}}})
+	S=require("m8.state")]]
+	)
+	eq(lua([[return {S.route("chat")}]]), { "claude", "sonnet", "high" })
+	eq(lua([[return {S.route("completion")}]]), { "codex", "fast" })
+	lua([[M.provider("codex")]])
+	eq(lua([[return {S.route("ask")}]]), { "codex" })
+	lua([[M.provider("auto")]])
+	eq(lua([[return {S.route("edit")}]]), { "claude", "sonnet", "high" })
+	eq(lua([[return (pcall(M.setup,{routes={ask={modle="typo"}}}))]]), false)
+end)

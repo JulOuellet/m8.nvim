@@ -1,4 +1,10 @@
+---@class m8.Route
+---@field provider? string
+---@field model? string|false
+---@field effort? string|false
+
 ---@class m8.Config
+---@field routes? {completion?:m8.Route, ask?:m8.Route, chat?:m8.Route, edit?:m8.Route}
 ---@field provider? string "auto" picks the first available CLI, preferring Codex.
 ---@field models? table<string,string|false> Set false to use a CLI default.
 ---@field effort? table<string,string|false>
@@ -15,6 +21,7 @@ M.keys = { ask = "<M-a>", suggest = "<M-s>", accept = "<M-l>", accept_word = "<M
 
 local defaults = {
 	provider = "auto",
+	routes = {},
 	models = {},
 	effort = {},
 	auto = false,
@@ -65,6 +72,20 @@ function M.parse(opts)
 			vim.validate(field .. "." .. key, value, function(x)
 				return x == false or (type(x) == "string" and x:find("%S") ~= nil)
 			end, "a non-empty string or false")
+		end
+	end
+	for name, route in pairs(config.routes) do
+		known({ completion = true, ask = true, chat = true, edit = true }, name, "route")
+		vim.validate("routes." .. name, route, "table")
+		for field, value in pairs(route) do
+			known({ provider = true, model = true, effort = true }, field, "route option")
+			if field == "provider" then
+				known(providers.registry, value, "route provider")
+			else
+				vim.validate("routes." .. name .. "." .. field, value, function(v)
+					return v == false or (type(v) == "string" and v:find("%S") ~= nil)
+				end, "a non-empty string or false")
+			end
 		end
 	end
 	return config

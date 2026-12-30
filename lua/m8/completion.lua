@@ -44,9 +44,9 @@ function M.reset()
 end
 
 -- Leaving a buffer drops anything derived from its text.
-local function leave()
+local function leave(event)
 	M.dismiss()
-	providers.leave()
+	providers.leave(event.buf)
 	state.cache = {}
 end
 
@@ -56,7 +56,7 @@ local function warm()
 		return
 	end
 	if not context.blocker(api.nvim_get_current_buf(), not state.auto) then
-		providers.warm(state.provider, cfg.options.models[state.provider])
+		providers.warm(state.route("completion"))
 	end
 end
 
@@ -109,7 +109,7 @@ local function request(manual, instruction)
 		input.instruction = instruction
 		input.cursor_line = api.nvim_get_current_line()
 	end
-	local name = state.provider
+	local name, model, effort = state.route(instruction and "ask" or "completion")
 	local stats = usage.get(name)
 	local key = { pos.buf, pos.path, name, input.language, input.prefix, input.suffix }
 	-- Manual requests are explicit retries. Cache only automatic lookups.
@@ -189,11 +189,12 @@ local function request(manual, instruction)
 	-- Until Ask returns its target, a streamed fragment could belong anywhere.
 	pending.cancel = providers.request(
 		name,
-		cfg.options.models[name],
+		model,
 		input,
 		cfg.options.timeout_ms,
 		finish,
-		not instruction and preview or nil
+		not instruction and preview or nil,
+		effort
 	)
 end
 

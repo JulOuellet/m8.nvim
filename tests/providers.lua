@@ -410,3 +410,14 @@ for _, provider in ipairs({ "codex", "claude" }) do
 		)
 	end)
 end
+
+case("interactive requests leave the warm completion worker intact", function()
+	worker("codex")
+	lua([[ask()]])
+	wait_for("#events==2")
+	lua([[P.request("codex", "other", {instruction="explain"}, 3000, function() finished=true end)]])
+	wait_for("finished")
+	lua([[ask()]])
+	wait_for("#events==4")
+	eq(lua('return lines("workers")'), 2)
+end)
